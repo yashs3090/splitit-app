@@ -19,7 +19,7 @@ import { BackHeader } from '@/components/ui/BackHeader';
 import { Banner, BannerText } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
 import { useSession } from '@/lib/auth';
-import { draftReducer, evaluateDraft, type DraftAction } from '@/lib/billDraft';
+import { draftReducer, evaluateDraft, withAutoTotals, type DraftAction } from '@/lib/billDraft';
 import { draftFromSaved, SAVE_BLOCK_COPY, toBillArgs, type BillArgsResult, type SavedGroups } from '@/lib/billPayload';
 import { BILL_ERROR_COPY, fetchBill, updateBill, type BillData, type BillError } from '@/lib/bills';
 import { claimerCount, deleteConfirmCopy, EDIT_COPY, freshSaveCheck } from '@/lib/editBill';
@@ -113,7 +113,9 @@ function EditForm({ id, data, onDone }: { id: string; data: BillData; onDone: ()
   // Loaded once: the form is a snapshot of the bill when editing started.
   const [initial] = useState(() => draftFromSaved(data.bill, data.rows, data.claims));
   const saved: SavedGroups = initial.saved;
-  const [draft, rawDispatch] = useReducer(draftReducer, initial.draft);
+  // AUTO-TOT-1 (user request 2026-11-29): on this screen the subtotal and total are worked out from
+  // the items, tax, fees and tip, so changing one price never means retyping the totals.
+  const [draft, rawDispatch] = useReducer(draftReducer, initial.draft, (d) => withAutoTotals({ ...d, autoTotals: true }));
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [saving, setSaving] = useState(false);
   // 0 when no header is shown (e.g. under a test renderer without a navigator).

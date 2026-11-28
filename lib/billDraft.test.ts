@@ -1,4 +1,5 @@
 import {
+  autoTotalsCents,
   draftHasEntries,
   draftReducer,
   emptyDraft,
@@ -18,6 +19,7 @@ import {
   type BillDraft,
   type DraftAction,
   type DraftEvaluation,
+  withAutoTotals,
 } from './billDraft';
 import { getFixture } from './fixtures/receipts';
 import { checkTotals } from './receiptText';
@@ -806,5 +808,74 @@ describe('draftHasEntries', () => {
 
   it('a scanned draft always counts: leaving would throw the scan away', () => {
     expect(draftHasEntries({ ...emptyDraft(), source: 'scan' })).toBe(true);
+  });
+});
+
+// AUTO-TOT-1 (user request 2026-11-29): the edit screen works out the subtotal and total.
+describe('auto totals (AUTO-TOT-1)', () => {
+  const base = (): BillDraft =>
+    withAutoTotals({
+      ...apply(
+        emptyDraft(),
+        { type: 'addItem' },
+        { type: 'updateItem', id: 'i1', patch: { name: 'Burger', price: '15.00' } },
+        { type: 'addItem' },
+        { type: 'updateItem', id: 'i2', patch: { name: 'Fries', qty: '2', price: '6.00' } },
+      ),
+      autoTotals: true,
+    });
+
+  it('subtotal = items; total = subtotal + tax + fees + tip; blank extras count as 0', () => {
+    let d = base();
+    expect(d.totals.subtotal).toBe('21.00');
+    expect(d.totals.total).toBe('21.00');
+    d = draftReducer(d, { type: 'setTotal', field: 'tax', value: '1.89' });
+    d = draftReducer(d, { type: 'setTotal', field: 'fees', value: '0.50' });
+    d = draftReducer(d, { type: 'setTip', value: '4.00' });
+    expect(d.totals.total).toBe('27.39');
+    expect(evaluateDraft(d).mismatches).toEqual([]);
+  });
+
+  it('one price change moves both, and the totals check still passes', () => {
+    let d = draftReducer(base(), { type: 'setTotal', field: 'tax', value: '2.00' });
+    d = draftReducer(d, { type: 'updateItem', id: 'i1', patch: { price: '17.50' } });
+    expect(d.totals.subtotal).toBe('23.50');
+    expect(d.totals.total).toBe('25.50');
+    expect(evaluateDraft(d).mismatches).toEqual([]);
+  });
+
+  it('discounts: before-subtotal ones come off the subtotal, after-subtotal ones off the total (totalsGaps)', () => {
+    let d = draftReducer(base(), { type: 'addDiscount' });
+    d = draftReducer(d, { type: 'updateDiscount', id: 'd3', patch: { label: 'Promo', amount: '1.00' } });
+    expect(d.totals.subtotal).toBe('20.00');
+    d = draftReducer(d, { type: 'addDiscount' });
+    d = draftReducer(d, { type: 'updateDiscount', id: 'd4', patch: { label: 'Coupon', amount: '2.00', appliesTo: 'total' } });
+    expect(d.totals.subtotal).toBe('20.00');
+    expect(d.totals.total).toBe('18.00');
+    expect(evaluateDraft(d).mismatches).toEqual([]);
+  });
+
+  it('typing into subtotal or total is ignored; an invalid field leaves both as they were', () => {
+    const d = base();
+    expect(draftReducer(d, { type: 'setTotal', field: 'total', value: '99.00' })).toBe(d);
+    expect(draftReducer(d, { type: 'setTotal', field: 'subtotal', value: '1.00' })).toBe(d);
+    const bad = draftReducer(d, { type: 'updateItem', id: 'i1', patch: { price: 'abc' } });
+    expect(bad.totals).toEqual(d.totals);
+    expect(autoTotalsCents(bad)).toBeNull();
+    const badTax = draftReducer(d, { type: 'setTotal', field: 'tax', value: '1.2.3' });
+    expect(badTax.totals.total).toBe(d.totals.total);
+  });
+
+  it('a discount larger than the items gives no totals (null), not a negative one', () => {
+    let d = draftReducer(base(), { type: 'addDiscount' });
+    d = draftReducer(d, { type: 'updateDiscount', id: 'd3', patch: { label: 'Big', amount: '30.00' } });
+    expect(autoTotalsCents(d)).toBeNull();
+  });
+
+  it('off by default: the scan / new-bill form keeps the typed totals as a check', () => {
+    let d = apply(emptyDraft(), { type: 'addItem' }, { type: 'updateItem', id: 'i1', patch: { name: 'A', price: '5.00' } });
+    d = draftReducer(d, { type: 'setTotal', field: 'total', value: '9.00' });
+    expect(d.totals.total).toBe('9.00');
+    expect(d.totals.subtotal).toBe('');
   });
 });

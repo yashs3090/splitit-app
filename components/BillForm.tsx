@@ -42,6 +42,7 @@ import {
 } from '@/lib/billDraft';
 import { formatCents } from '@/lib/money';
 import { layout, radius, space, TOUCH_TARGET, type, useTheme } from '@/lib/theme';
+import { useKeyboardVisible } from '@/lib/useKeyboardVisible';
 
 const TOTAL_FIELDS: { field: TotalField; label: string }[] = [
   { field: 'subtotal', label: 'Subtotal' },
@@ -50,6 +51,12 @@ const TOTAL_FIELDS: { field: TotalField; label: string }[] = [
   { field: 'tip', label: 'Tip' },
   { field: 'total', label: 'Total' },
 ];
+
+/** AUTO-TOT-1: the caption (and screen-reader hint) under a worked-out subtotal or total. */
+export const AUTO_TOTAL_HINT: Partial<Record<TotalField, string>> = {
+  subtotal: 'Adds up from the items',
+  total: 'Subtotal + tax + fees + tip',
+};
 
 export const MISMATCH_BANNER = "These numbers don't add up. Check them against the receipt.";
 export const FLAGGED_ROW_COPY = 'Check this quantity and price.';
@@ -110,12 +117,15 @@ export function BillForm({ draft, dispatch, header, footerAction, footerNote, ch
     if (tipOptionsShown && !tipExpanded) setTipExpanded(true);
   }, [tipOptionsShown, tipExpanded]);
 
+  const keyboardVisible = useKeyboardVisible();
+
   // Return key moves to the next field, in reading order.
   const refs = useRef(new Map<string, TextInput | null>());
   const order: string[] = [
     ...draft.items.flatMap((i) => [`${i.id}.name`, `${i.id}.qty`, `${i.id}.price`, ...(noteShown(i) ? [`${i.id}.note`] : [])]),
     ...draft.discounts.flatMap((d) => [`${d.id}.label`, `${d.id}.amount`]),
-    ...TOTAL_FIELDS.map((t) => `totals.${t.field}`),
+    // AUTO-TOT-1: a worked-out subtotal or total can't be typed in, so Return skips it.
+    ...TOTAL_FIELDS.filter((t) => !(draft.autoTotals && (t.field === 'subtotal' || t.field === 'total'))).map((t) => `totals.${t.field}`),
   ];
   const fieldRef = (key: string) => (el: TextInput | null) => {
     refs.current.set(key, el);
@@ -123,12 +133,22 @@ export function BillForm({ draft, dispatch, header, footerAction, footerNote, ch
   const focus = (key: string | undefined) => {
     if (key !== undefined) refs.current.get(key)?.focus?.();
   };
-  const nextProps = (key: string) => {
+  // KB-FOOT-1 on web: no keyboard events there, so the footer also hides while a form field is focused.
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const nextProps = (key: string, extra: { onFocus?: () => void; onBlur?: () => void } = {}) => {
     const next = order[order.indexOf(key) + 1];
     return {
       returnKeyType: next === undefined ? ('done' as const) : ('next' as const),
       submitBehavior: next === undefined ? ('blurAndSubmit' as const) : ('submit' as const),
       onSubmitEditing: () => focus(next),
+      onFocus: () => {
+        setFocusedKey(key);
+        extra.onFocus?.();
+      },
+      onBlur: () => {
+        setFocusedKey((k) => (k === key ? null : k));
+        extra.onBlur?.();
+      },
     };
   };
 
@@ -241,12 +261,13 @@ export function BillForm({ draft, dispatch, header, footerAction, footerNote, ch
                         subtle
                         value={item.note}
                         onChangeText={(note) => dispatch({ type: 'updateItem', id: item.id, patch: { note } })}
-                        // An emptied note folds back into the "+ Add note" link when the field is left.
-                        onBlur={() => {
-                          if (item.note === '') setNoteOpen(item.id, false);
-                        }}
                         style={styles.flex}
-                        {...nextProps(`${item.id}.note`)}
+                        {...nextProps(`${item.id}.note`, {
+                          // An emptied note folds back into the "+ Add note" link when the field is left.
+                          onBlur: () => {
+                            if (item.note === '') setNoteOpen(item.id, false);
+                          },
+                        })}
                       />
                     ) : (
                       <View style={styles.flex}>
@@ -404,6 +425,8 @@ export function BillForm({ draft, dispatch, header, footerAction, footerNote, ch
               const isTotal = field === 'total';
               const key = `totals.${field}`;
               const error = errorFor(key);
+              // AUTO-TOT-1: on the edit screen these two are worked out, not typed.
+              const auto = draft.autoTotals === true && (field === 'subtotal' || isTotal);
               return (
                 <View key={field} style={isTotal && [styles.totalRow, { borderTopColor: colors.divider }]}>
                   <View style={styles.receiptRow}>
@@ -411,22 +434,25 @@ export function BillForm({ draft, dispatch, header, footerAction, footerNote, ch
                     <TextField
                       ref={fieldRef(key)}
                       label={label}
-                      placeholder="Not on receipt"
+                      placeholder={auto ? 'Add an item' : 'Not on receipt'}
                       prefix="$"
                       keyboardType="decimal-pad"
                       numeric
                       large={isTotal}
                       value={draft.totals[field]}
+                      editable={!auto}
                       onChangeText={(value) =>
                         dispatch(field === 'tip' ? { type: 'setTip', value } : { type: 'setTotal', field, value })
                       }
-                      onFocus={field === 'tip' ? () => setTipExpanded(true) : undefined}
                       invalid={error !== undefined}
-                      accessibilityHint={error ? FIELD_ERROR_COPY[error] : undefined}
+                      accessibilityHint={error ? FIELD_ERROR_COPY[error] : auto ? AUTO_TOTAL_HINT[field] : undefined}
                       style={styles.totalField}
-                      {...nextProps(key)}
+                      {...(auto ? {} : nextProps(key, field === 'tip' ? { onFocus: () => setTipExpanded(true) } : {}))}
                     />
                   </View>
+                  {auto ? (
+                    <Text style={[type.caption, styles.totalError, { color: colors.textMuted }]}>{AUTO_TOTAL_HINT[field]}</Text>
+                  ) : null}
                   {error ? (
                     <Text accessibilityRole="alert" style={[type.caption, styles.totalError, { color: colors.danger }]}>
                       {FIELD_ERROR_COPY[error]}
@@ -469,7 +495,10 @@ export function BillForm({ draft, dispatch, header, footerAction, footerNote, ch
         </View>
       </ScrollView>
 
-      {/* Sticky footer: the bill total and the check's status, always in view. */}
+      {/* Sticky footer: the bill total and the check's status, in view except while typing.
+          KB-FOOT-1 (user request 2026-11-29): with the keyboard up it would sit on top of the field
+          being typed in, so it goes until the keyboard does; Save is then a tap away. */}
+      {keyboardVisible || (Platform.OS === 'web' && focusedKey !== null) ? null : (
       <View
         style={[
           styles.footer,
@@ -495,6 +524,7 @@ export function BillForm({ draft, dispatch, header, footerAction, footerNote, ch
           <Text style={[type.caption, styles.column, { color: colors.textMuted }]}>{footerNote}</Text>
         ) : null}
       </View>
+      )}
     </View>
   );
 }

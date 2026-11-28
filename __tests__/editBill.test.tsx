@@ -4,7 +4,7 @@
 // each Beer unit is claimed (unit 0 by B, unit 1 by A).
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { useLocalSearchParams } from 'expo-router';
-import { Platform, Text } from 'react-native';
+import { Keyboard, Platform, Text } from 'react-native';
 
 import { supabase as realSupabase } from '@/lib/supabase';
 import { fakeSession, type FakeResult, type FakeSupabase } from '@/test-utils/fakes';
@@ -130,7 +130,6 @@ describe('edit bill', () => {
   it('100: a repriced Burger saves with its id, the Beer ids unchanged and the new total, then returns to the bill', async () => {
     const router = await openEdit();
     type('Item 1 price', '18.00');
-    type('Total', '47.80');
     const button = saveButton();
     fireEvent.press(button);
     fireEvent.press(button); // a double press, before React re-renders, still saves once
@@ -145,7 +144,7 @@ describe('edit bill', () => {
         { id: BEER1, name: 'Beer', note: null, group_position: 2, unit_index: 0, group_size: 2, total_cents: 700 },
         { id: BEER2, name: 'Beer', note: null, group_position: 2, unit_index: 1, group_size: 2, total_cents: 700 },
       ],
-      p_subtotal_cents: null,
+      p_subtotal_cents: 3800, // AUTO-TOT-1: worked out from the items ($18 + $6 + 2 × $7)
       p_tax_cents: 280,
       p_fees_cents: 0,
       p_tip_cents: 700,
@@ -168,7 +167,6 @@ describe('edit bill', () => {
     expect(valueOf('Item 2 name')).toBe('Beer');
     expect(screen.queryByLabelText('Item 3 name')).toBeNull();
 
-    type('Total', '38.80');
     fireEvent.press(saveButton());
     await screen.findByText(`Bill screen ${BILL}`);
     expect(sentRows().map((r) => r.id)).toEqual([BURGER, BEER1, BEER2]);
@@ -185,7 +183,6 @@ describe('edit bill', () => {
     await openEdit();
     type('Item 3 qty', '1');
     type('Item 3 price', '7.00');
-    type('Total', '37.80');
     fireEvent.press(saveButton());
     expect(await screen.findByText('Lowering the quantity removes 1 claimed Beer. Continue?')).toBeTruthy();
     fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
@@ -204,7 +201,6 @@ describe('edit bill', () => {
     await openEdit();
     type('Item 3 qty', '1');
     type('Item 3 price', '7.00');
-    type('Total', '37.80');
     // Pat (A here) claims Beer 2 while the host edits.
     supabase.__setTable('claims', () => ({ data: [claim(FRIES, A), claim(FRIES, B), claim(BEER1, B), claim(BEER2, A)], error: null }));
     fireEvent.press(saveButton());
@@ -220,7 +216,6 @@ describe('edit bill', () => {
     await openEdit();
     type('Item 3 qty', '1');
     type('Item 3 price', '7.00');
-    type('Total', '37.80');
     supabase.__setTable('claims', () => ({ data: [claim(FRIES, A), claim(BEER2, B)], error: null }));
     fireEvent.press(saveButton());
     await screen.findByText(`Bill screen ${BILL}`);
@@ -232,7 +227,6 @@ describe('edit bill', () => {
   it('R1: if the bill was edited since Edit opened, saving shows the "changed" copy and does not save', async () => {
     await openEdit();
     type('Item 1 price', '18.00');
-    type('Total', '47.80');
     supabase.__setTable('bills', () => ({ data: { ...BILL_ROW, edited_at: '2026-11-20T20:00:00Z' }, error: null }));
     fireEvent.press(saveButton());
     expect(await screen.findByText('The bill changed while you were editing. Go back and try again.')).toBeTruthy();
@@ -263,7 +257,6 @@ describe('edit bill', () => {
     await openEdit();
     type('Item 2 name', '');
     type('Item 2 price', '');
-    type('Total', '38.80');
     fireEvent.press(saveButton());
     expect(await screen.findByText('Saving deletes Fries, which 2 people claimed. Continue?')).toBeTruthy();
     expect(supabase.rpc).not.toHaveBeenCalled();
@@ -295,7 +288,6 @@ describe('edit bill', () => {
     supabase.__setRpc(() => ({ data: null, error: { code: '22023', message: SERVER_TEXT } }));
     await openEdit();
     type('Item 1 price', '18.00');
-    type('Total', '47.80');
     fireEvent.press(saveButton());
     expect(await screen.findByText('The bill changed while you were editing. Go back and try again.')).toBeTruthy();
     expect(screen.queryByText(new RegExp('row 22222222'))).toBeNull();
@@ -319,13 +311,65 @@ describe('edit bill', () => {
     expect(updateCalls()).toHaveLength(2);
   });
 
-  it('104: save is blocked with the SAVE_BLOCK_COPY reason while the numbers do not add up', async () => {
+  // AUTO-TOT-1 (user request 2026-11-29): the subtotal and total follow the items, tax, fees and tip.
+  it('104 (AUTO-TOT-1): subtotal and total are worked out on open, follow a price, tax or tip change, and cannot be typed', async () => {
     await openEdit();
-    type('Total', '40.00');
+    expect(valueOf('Subtotal')).toBe('35.00'); // the bill had no subtotal line; the items add up to $35
+    expect(valueOf('Total')).toBe('44.80');
+    expect(screen.getByLabelText('Subtotal').props.editable).toBe(false);
+    expect(screen.getByLabelText('Total').props.editable).toBe(false);
+    expect(screen.getByText('Adds up from the items')).toBeTruthy();
+    expect(screen.getByText('Subtotal + tax + fees + tip')).toBeTruthy();
+    type('Item 1 price', '18.00');
+    expect(valueOf('Subtotal')).toBe('38.00');
+    expect(valueOf('Total')).toBe('47.80');
+    type('Tax', '3.00');
+    expect(valueOf('Total')).toBe('48.00');
+    type('Tip', '');
+    expect(valueOf('Total')).toBe('41.00');
+    type('Total', '1.00'); // ignored: not typed in this mode
+    expect(valueOf('Total')).toBe('41.00');
+    expect(saveButton().props.accessibilityState?.disabled).not.toBe(true);
+  });
+
+  it('KB-FOOT-1: the footer with Save hides while the keyboard is up and comes back when it goes', async () => {
+    const handlers = new Map<string, () => void>();
+    const spy = jest.spyOn(Keyboard, 'addListener').mockImplementation(((event: string, fn: () => void) => {
+      handlers.set(event, fn);
+      return { remove: () => handlers.delete(event) };
+    }) as unknown as typeof Keyboard.addListener);
+    try {
+      await openEdit();
+      expect(saveButton()).toBeTruthy();
+      const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+      const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+      act(() => handlers.get(showEvent)?.());
+      expect(screen.queryByRole('button', { name: SAVE })).toBeNull();
+      expect(screen.getByLabelText('Item 1 price')).toBeTruthy(); // the form stays
+      act(() => handlers.get(hideEvent)?.());
+      expect(saveButton()).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('KB-FOOT-1 (web): the footer with Save hides while a field is focused and comes back on blur', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    await openEdit();
+    const price = screen.getByLabelText('Item 1 price');
+    fireEvent(price, 'focus');
+    expect(screen.queryByRole('button', { name: SAVE })).toBeNull();
+    fireEvent(price, 'blur');
+    expect(saveButton()).toBeTruthy();
+  });
+
+  it('104b (AUTO-TOT-1): an invalid price leaves the totals as they were, and save stays blocked', async () => {
+    await openEdit();
+    type('Item 1 price', 'abc');
+    expect(valueOf('Total')).toBe('44.80');
     expect(saveButton().props.accessibilityState?.disabled).toBe(true);
-    expect(screen.getByText('The numbers need to add up before you can save.')).toBeTruthy();
     fireEvent.press(saveButton());
-    expect(supabase.rpc).not.toHaveBeenCalled();
+    expect(supabase.rpc).not.toHaveBeenCalledWith('update_bill', expect.anything());
   });
 
   it('an unknown bill shows the no-access copy and no form', async () => {
@@ -420,7 +464,6 @@ describe('edit bill: claimable discounts', () => {
     expect(valueOf('Discount 1 label')).toBe('Coupon');
     expect(screen.queryByLabelText('Discount 2 label')).toBeNull();
 
-    type('Total', '43.80');
     fireEvent.press(saveButton());
     await screen.findByText(`Bill screen ${BILL}`);
     expect(screen.queryByText(/Continue\?/)).toBeNull();
@@ -486,7 +529,6 @@ describe.each(['ios', 'web'] as const)('edit bill header Back on %s', (os) => {
   it('while a save is pending, Back is disabled and pressing it goes nowhere', async () => {
     const router = await openEdit();
     type('Item 1 price', '18.00');
-    type('Total', '47.80');
     supabase.__setRpc(() => new Promise(() => {})); // update_bill never settles
     fireEvent.press(saveButton());
     expect(await screen.findByText('Saving…')).toBeTruthy();
