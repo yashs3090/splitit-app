@@ -40,6 +40,13 @@ export type BillDraft = {
   totals: Record<TotalField, string>;
   /** Shared counter for row ids: items are `i<n>`, discounts `d<n>`, so tests are deterministic. */
   nextId: number;
+  /**
+   * AUTO-TOT-1 (2026-11-29, user request): the subtotal and total are worked out, not typed. The
+   * subtotal is the items less before-subtotal discounts; the total is subtotal + tax + fees + tip
+   * less after-subtotal discounts (the same sums as totalsGaps, so the checks always pass). Set on
+   * the host's edit screen; the scan / new-bill form keeps the printed totals as a check on the read.
+   */
+  autoTotals?: boolean;
 };
 
 export type FieldError = 'name_required' | 'price_required' | 'invalid_money' | 'too_large' | 'invalid_qty';
@@ -181,6 +188,48 @@ export function fromParsed(p: ParsedReceipt): BillDraft {
 }
 
 export function draftReducer(d: BillDraft, action: DraftAction): BillDraft {
+  // AUTO-TOT-1: the subtotal and total aren't typed in this mode; everything else re-derives them.
+  if (d.autoTotals && action.type === 'setTotal' && (action.field === 'subtotal' || action.field === 'total')) return d;
+  const next = reduceDraft(d, action);
+  return next.autoTotals ? withAutoTotals(next) : next;
+}
+
+/**
+ * AUTO-TOT-1: the subtotal and total in cents from the items, discounts, tax, fees and tip; null
+ * while a field they need is invalid, or a sum is below zero or too large. Blank tax, fees or tip
+ * count as 0. With no items both are null (nothing to add up yet).
+ */
+export function autoTotalsCents(d: BillDraft): { subtotalCents: number; totalCents: number } | null {
+  const ev = evaluateDraft(d);
+  const rowErrors = Object.keys(ev.errors).some((k) => !k.startsWith('totals.'));
+  if (rowErrors || ev.receipt.items.length === 0) return null;
+  const { items, discounts } = ev.receipt;
+  const discountsOn = (on: Discount['appliesTo']) => sumCents(discounts.filter((x) => x.appliesTo === on).map((x) => x.cents));
+  const extra = (s: string): number | null => {
+    const f = readMoney(s);
+    return 'error' in f ? null : 'cents' in f ? f.cents : 0;
+  };
+  const tax = extra(d.totals.tax);
+  const fees = extra(d.totals.fees);
+  const tip = extra(d.totals.tip);
+  if (tax === null || fees === null || tip === null) return null;
+  const subtotalCents = sumCents(items.map((i) => i.totalCents)) - discountsOn('subtotal');
+  const totalCents = subtotalCents + tax + fees + tip - discountsOn('total');
+  if (subtotalCents < 0 || totalCents < 0 || totalCents > MAX_INPUT_CENTS) return null;
+  return { subtotalCents, totalCents };
+}
+
+/** AUTO-TOT-1: writes the worked-out subtotal and total into the draft; leaves them as they were while they can't be worked out. */
+export function withAutoTotals(d: BillDraft): BillDraft {
+  const t = autoTotalsCents(d);
+  if (t === null) return d;
+  const subtotal = formatCentsInput(t.subtotalCents);
+  const total = formatCentsInput(t.totalCents);
+  if (d.totals.subtotal === subtotal && d.totals.total === total) return d;
+  return { ...d, totals: { ...d.totals, subtotal, total } };
+}
+
+function reduceDraft(d: BillDraft, action: DraftAction): BillDraft {
   switch (action.type) {
     case 'addItem': {
       const item: DraftItem = { id: `i${d.nextId}`, name: '', qty: DEFAULT_QTY, price: '', note: '', flagged: false };

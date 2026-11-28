@@ -1,0 +1,11 @@
+Apple App Store field limits (checked 2026-11-28)
+
+OK  App name                    27 / 30
+OK  Subtitle (chosen)           28 / 30   No more doing math at dinner
+OK  Subtitle alt 1              30 / 30
+OK  Subtitle alt 2              26 / 30
+OK  Promotional text           148 / 170
+OK  Description               3173 / 4000
+OK  Keywords (bytes)           100 / 100   ("dinner" moved to the subtitle, "calculator" back in)
+     keyword words repeated in name/subtitle: none
+     spaces in keyword list: none
