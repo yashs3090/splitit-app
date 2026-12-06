@@ -3,6 +3,7 @@ import {
   canSavePayers,
   centsToPercents,
   initialPaidFields,
+  payerPickerIds,
   PERCENT_ERROR_FORMAT,
   PERCENT_ERROR_TOO_LARGE,
   percentsToCents,
@@ -387,5 +388,33 @@ describe('rowCaptions', () => {
   it('percentages show cents only once they add up to 100%', () => {
     expect(rowCaptions('percent', payersFormStatus('percent', f('50', '50', ''), 8462), 8462)).toEqual(['$42.31', '$42.31', null]);
     expect(rowCaptions('percent', payersFormStatus('percent', f('50', '', ''), 8462), 8462)).toEqual([null, null, null]);
+  });
+});
+
+// Delete account (docs/specs/2026-12-01-delete-account.md MR-5, criterion 44): the bill's payer picker.
+describe('payerPickerIds: deleted accounts are not offered, current payers stay', () => {
+  const p = (userId: string, deleted = false) => ({ userId, deleted });
+  it('one person: a deleted non-payer is left out, in participant order', () => {
+    const state = payersState({ payerId: H, rows: [], totalCents: 8462 });
+    expect(payerPickerIds([p(H), p(A, true), p(B)], state)).toEqual([H, B]);
+  });
+  it('a deleted payer stays (MR-2: they stay the payer until the host changes it)', () => {
+    const state = payersState({ payerId: A, rows: [], totalCents: 8462 });
+    expect(payerPickerIds([p(H), p(A, true), p(B)], state)).toEqual([H, A, B]);
+  });
+  it('split: a deleted co-payer keeps their row', () => {
+    const state = payersState({
+      payerId: H,
+      rows: [
+        { userId: H, paidCents: 6000 },
+        { userId: A, paidCents: 2462 },
+      ],
+      totalCents: 8462,
+    });
+    expect(payerPickerIds([p(H), p(A, true), p(B, true)], state)).toEqual([H, A]);
+  });
+  it('control: nobody deleted, everyone offered', () => {
+    const state = payersState({ payerId: H, rows: [], totalCents: 8462 });
+    expect(payerPickerIds([p(H), p(A), p(B)], state)).toEqual(IDS);
   });
 });

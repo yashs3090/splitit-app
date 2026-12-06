@@ -71,7 +71,8 @@ export function fakeSession(fullName = 'Ada Lovelace'): Session {
 
 /**
  * A minimal stand-in for `supabase.auth`: holds a session, notifies listeners, and
- * simulates the Google flow (signInWithOAuth → browser → exchangeCodeForSession).
+ * simulates the Google flow (signInWithOAuth → browser → exchangeCodeForSession) and the Apple one
+ * (signInWithIdToken, then updateUser for the name).
  */
 export function createFakeSupabase() {
   const listeners = new Set<Listener>();
@@ -97,6 +98,19 @@ export function createFakeSupabase() {
       emit('SIGNED_IN', next);
       return { data: { session: next, user: next.user }, error: null };
     }),
+    // Sign in with Apple (ADR 0028): the native id-token sign-in, and the metadata write of Apple's name.
+    signInWithIdToken: jest.fn(async (_credentials: { provider: string; token: string; nonce?: string }) => {
+      const next = fakeSession();
+      emit('SIGNED_IN', next);
+      return { data: { session: next, user: next.user }, error: null };
+    }),
+    // Like supabase-js: a successful update emits USER_UPDATED with a new session object (same user).
+    updateUser: jest.fn(async (attributes: { data?: Record<string, unknown> }) => {
+      if (!session) return { data: { user: null }, error: { name: 'AuthSessionMissingError', message: 'Auth session missing!' } };
+      const user = { ...session.user, user_metadata: { ...session.user.user_metadata, ...(attributes.data ?? {}) } };
+      emit('USER_UPDATED', { ...session, user } as Session);
+      return { data: { user }, error: null };
+    }),
     signOut: jest.fn(async () => {
       emit('SIGNED_OUT', null);
       return { error: null };
@@ -120,6 +134,7 @@ export function createFakeSupabase() {
     __listenerCount: () => listeners.size,
     __setRpc: db.__setRpc,
     __setTable: db.__setTable,
+    __strictProfiles: db.__strictProfiles,
     __queries: db.__queries,
     __channels: live.__channels,
   };
@@ -252,8 +267,28 @@ function legacyLedgerHandler(table: string, reads: LegacyReads): TableHandler | 
  * with the result set for that table by `__setTable` (default `{ data: [], error: null }`).
  * Every awaited query is recorded in `__queries` with its method calls, in order.
  */
+/**
+ * **Transitional (delete account T6, docs/specs/2026-12-01-delete-account.md).** The participant read
+ * now embeds `profiles.deleted_at`, and lib/bills.ts requires the key (criterion 41). Router fixtures
+ * written before it hand-build `profile: { display_name, venmo_username }`; this adds
+ * `deleted_at: null` (a live account) to each profile object that lacks the key, for reads whose
+ * select names `deleted_at`. A fixture that sets the key keeps its value. `__strictProfiles(true)`
+ * turns it off, so lib/bills tests can check a profile without the key fails closed.
+ */
+function withLiveProfiles(result: FakeResult): FakeResult {
+  if (!Array.isArray(result.data)) return result;
+  const data = (result.data as unknown[]).map((row) => {
+    if (typeof row !== 'object' || row === null) return row;
+    const profile = (row as { profile?: unknown }).profile;
+    if (typeof profile !== 'object' || profile === null || 'deleted_at' in profile) return row;
+    return { ...row, profile: { ...profile, deleted_at: null } };
+  });
+  return { ...result, data };
+}
+
 export function createFakeDb() {
   let rpcHandler: RpcHandler = () => ({ data: null, error: null });
+  let strictProfiles = false;
   const tables = new Map<string, TableHandler>();
   const queries: RecordedQuery[] = [];
   const legacyReads: LegacyReads = { bills: null, participants: null };
@@ -272,13 +307,14 @@ export function createFakeDb() {
     builder.then = (onFulfilled, onRejected) => {
       queries.push(query);
       const handler = tables.get(table) ?? legacyLedgerHandler(table, legacyReads) ?? (() => ({ data: [], error: null }));
+      const select = query.calls.find((c) => c.method === 'select')?.args[0];
+      const liveProfiles = !strictProfiles && table === 'bill_participants' && typeof select === 'string' && select.includes('deleted_at');
       const result = Promise.resolve()
         .then(() => handler(query))
-        .then((r) => withCount(query, r));
+        .then((r) => withCount(query, liveProfiles ? withLiveProfiles(r) : r));
       // Remembered for the legacy bridge: the bill reads, and the participant reads that carry profiles
       // (fetchBill / fetchSettleData's), not the people-count read (`select('bill_id')`).
       if (table === 'bills') legacyReads.bills = result;
-      const select = query.calls.find((c) => c.method === 'select')?.args[0];
       if (table === 'bill_participants' && typeof select === 'string' && select.includes('profile')) legacyReads.participants = result;
       return result.then(onFulfilled, onRejected);
     };
@@ -294,6 +330,10 @@ export function createFakeDb() {
     /** A fixed result, or a function of the recorded query (to answer by filter). */
     __setTable(table: string, result: FakeResult | TableHandler) {
       tables.set(table, typeof result === 'function' ? result : () => result);
+    },
+    /** Delete account T6: true turns off withLiveProfiles (lib/bills tests of the deleted_at parse). */
+    __strictProfiles(on: boolean) {
+      strictProfiles = on;
     },
     __queries: queries,
   };

@@ -404,3 +404,26 @@ describe('recordPaymentCheck (criterion 54)', () => {
     });
   });
 });
+
+// Delete account (docs/specs/2026-12-01-delete-account.md C-X4, MR-3).
+describe('a deleted member (C-X4, MR-3)', () => {
+  const C_X4 = "Deleted account can't be paid in SplitIt. If you've paid them another way, record it below.";
+
+  it("paying a deleted member: the card says so, and keeps cash and another way", () => {
+    const [pay] = settle(snap(W1, { deleted: [DEE] }), CY).pays;
+    expect(pay).toMatchObject({ to: DEE, cents: 17497, text: 'You owe Deleted account $174.97', venmo: null, noVenmoLine: C_X4 });
+    expect(pay?.cash.label).toBe('I paid Deleted account $174.97 in cash');
+    expect(pay?.otherWay.label).toBe('Paid another way');
+  });
+
+  it('control: a live member without Venmo keeps "hasn\'t added Venmo yet"', () => {
+    const [pay] = settle(snap(W1, { venmo: { ...VENMO, [DEE]: null } }), CY).pays;
+    expect(pay?.noVenmoLine).toBe("Dee hasn't added Venmo yet.");
+  });
+
+  it('a deleted member who owes you: no Request, and "Got paid" records from them (MR-3)', () => {
+    const req = settle(snap(W1, { deleted: [BEN] }), ANA).requests.find((r) => r.from === BEN);
+    expect(req).toMatchObject({ from: BEN, cents: 13002, text: 'Deleted account owes you $130.02', request: null });
+    expect(req?.gotPaid.label).toBeTruthy();
+  });
+});

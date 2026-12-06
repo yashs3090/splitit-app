@@ -219,6 +219,8 @@ describe('kinds read', () => {
         'payment_undone',
         'bill_added',
         'bill_removed',
+        // Delete account (C-X3): the feed shows it, and the Groups dot counts it like member_left.
+        'account_deleted',
       ].sort(),
     );
     for (const k of FEED_GROUP_KINDS) expect(FEED_GROUP_READ_KINDS).toContain(k);

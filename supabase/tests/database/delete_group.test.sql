@@ -625,15 +625,19 @@ select ok(
   and pg_temp.pos(pg_temp.body('public.delete_group(uuid, text)'), 'group_money_fingerprint(p_group_id)')
     < pg_temp.pos(pg_temp.body('public.delete_group(uuid, text)'), 'group_bill_waiting(b.id)'),
   'criterion 9 / 8: fingerprint, then waiting receipts, both after the locks');                     -- 91
+-- Delete account T2 (20261130212721) moved step 7's deletes into private.delete_group_rows (one
+-- copy, shared with private.tombstone_account); delete_group calls it after the checks.
 select ok(
   (select bool_and(a.p < b.p)
-   from (select n, pg_temp.pos(pg_temp.body('public.delete_group(uuid, text)'), 'delete from public.' || t || ' as') as p
+   from (select n, pg_temp.pos(pg_temp.body('private.delete_group_rows(uuid)'), 'delete from public.' || t || ' as') as p
          from unnest(array['expense_shares','expenses','group_payments','bills','group_hidden','groups'])
               with ordinality as x(t, n)) as a
-   join (select n, pg_temp.pos(pg_temp.body('public.delete_group(uuid, text)'), 'delete from public.' || t || ' as') as p
+   join (select n, pg_temp.pos(pg_temp.body('private.delete_group_rows(uuid)'), 'delete from public.' || t || ' as') as p
          from unnest(array['expense_shares','expenses','group_payments','bills','group_hidden','groups'])
-              with ordinality as x(t, n)) as b on b.n = a.n + 1),
-  'A2.1: deletes in the FK-safe order');                                                             -- 92
+              with ordinality as x(t, n)) as b on b.n = a.n + 1)
+  and pg_temp.pos(pg_temp.body('public.delete_group(uuid, text)'), 'group_bill_waiting(b.id)')
+    < pg_temp.pos(pg_temp.body('public.delete_group(uuid, text)'), 'perform private.delete_group_rows(p_group_id)'),
+  'A2.1: deletes in the FK-safe order (private.delete_group_rows, called last by delete_group)');    -- 92
 -- Each money write: membership read, then the group FOR KEY SHARE, then its first write or row lock.
 create function pg_temp.key_share_first(p regprocedure, p_first text) returns boolean language sql as $$
   select pg_temp.pos(pg_temp.body(p), 'from public.group_members as gm')

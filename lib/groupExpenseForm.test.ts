@@ -19,6 +19,7 @@ import {
   saveBlockText,
   shareFieldError,
   type ExpenseForm,
+  expenseMemberIds,
 } from './groupExpenseForm';
 
 const ANA = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -245,5 +246,39 @@ describe('labels', () => {
     expect(equalRowA11yLabel('Ben', null)).toBe('Ben');
     expect(readOnlySummary('You', 'equal')).toBe('Paid by You · Split equally');
     expect(readOnlySummary('Dee', 'exact')).toBe('Paid by Dee · Split by exact amounts');
+  });
+});
+
+// Delete account (docs/specs/2026-12-01-delete-account.md MR-5, criterion 44).
+describe('expenseMemberIds: who the payer and share pickers offer', () => {
+  const m = (userId: string, deleted = false) => ({ userId, deleted });
+  const members = [m(ANA), m(BEN, true), m(CY), m(DEE)];
+  const stored = (payerId: string, shareIds: string[]): Pick<StoredExpense, 'payerId' | 'shares'> => ({
+    payerId,
+    shares: shareIds.map((userId) => ({ userId, cents: 100 })),
+  });
+
+  it('a new expense leaves deleted members out, in member order', () => {
+    expect(expenseMemberIds(members, null)).toEqual([ANA, CY, DEE]);
+  });
+
+  it('control: with nobody deleted, every member is offered', () => {
+    expect(expenseMemberIds([m(ANA), m(BEN), m(CY)], null)).toEqual([ANA, BEN, CY]);
+  });
+
+  it('editing an expense that includes them keeps their share row', () => {
+    expect(expenseMemberIds(members, stored(ANA, [ANA, BEN, CY]))).toEqual([ANA, BEN, CY, DEE]);
+  });
+
+  it('editing an expense they paid keeps them as the payer', () => {
+    expect(expenseMemberIds(members, stored(BEN, [ANA, CY]))).toEqual([ANA, BEN, CY, DEE]);
+  });
+
+  it('editing an expense without them still leaves them out', () => {
+    expect(expenseMemberIds(members, stored(ANA, [ANA, CY]))).toEqual([ANA, CY, DEE]);
+  });
+
+  it('a new form from these ids never chooses the deleted member', () => {
+    expect(emptyForm(expenseMemberIds(members, null), ANA).equalChosen).toEqual([ANA, CY, DEE]);
   });
 });

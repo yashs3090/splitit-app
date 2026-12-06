@@ -689,7 +689,9 @@ select ok(pg_temp.sam_row('n15a') = pg_temp.clean()
                                      'to_user', pg_temp.hana(), 'cents', 500)))),
   '[N15] set_payer deleted Sam''s flag to Hana, kept Dee''s 500 to Hana (moved), and logged one payers_changed');
 
--- n15b: Pia (payer, not host) flags Sam, Dee marks, then Pia's account is deleted.
+-- n15b: Pia (payer, not host) flags Sam, Dee marks, then Pia's participant row is deleted. (Until
+-- delete account T4 this deleted Pia's account; account deletion no longer deletes participant
+-- rows, so the reset trigger is driven by a direct delete as postgres.)
 set local role authenticated;
 select pg_temp.act(pg_temp.pia());
 select public.mark_not_received(pg_temp.bid('n15b'), pg_temp.sam(), pg_temp.pia(), 1510,
@@ -700,8 +702,8 @@ reset role;
 select ok((pg_temp.sam_row('n15b') ->> 'nr_cents')::int = 1510
           and pg_temp.row_of('n15b', pg_temp.dee()) ->> 'method' = 'venmo',
   '[N15] positive control: Sam is flagged and Dee is marked before the payer''s account goes');
-select lives_ok($$ delete from auth.users where id = pg_temp.pia() $$,
-  '[N15] deleting the payer''s account succeeds');
+select lives_ok($$ delete from public.bill_participants where bill_id = pg_temp.bid('n15b') and user_id = pg_temp.pia() $$,
+  '[N15] deleting the payer''s participant row succeeds');
 select ok(pg_temp.sam_row('n15b') = pg_temp.clean()
           and pg_temp.row_of('n15b', pg_temp.dee()) = pg_temp.clean()
           and not exists (select 1 from public.bill_payments as e where e.bill_id = pg_temp.bid('n15b'))

@@ -1440,3 +1440,48 @@ describe('describeEvent: payers_changed (criterion A-30)', () => {
     );
   });
 });
+
+// Delete account (docs/specs/2026-12-01-delete-account.md C-X2, criterion 43; Amendment A1 Q3).
+describe('describeEvent: account_deleted and paid_outside', () => {
+  const C_X2 = 'Someone deleted their account and left this bill';
+
+  it.each<[string, string | null]>([
+    ['a named actor', PAT],
+    ['a null actor', null],
+    ['the tombstone actor', SAM],
+  ])('account_deleted reads C-X2 whatever the actor (%s)', (_label, actor) => {
+    const tomb: NameOf = (id) => (id === SAM ? 'Deleted account' : nameOf(id));
+    expect(describeEvent(ev('account_deleted', actor, {}), tomb)).toBe(C_X2);
+  });
+
+  it('a tombstone actor on an older event reads by its stored name', () => {
+    const tomb: NameOf = (id) => (id === SAM ? 'Deleted account' : nameOf(id));
+    expect(describeEvent(ev('claimed', SAM, { unit: null, split: null }, 'Fries'), tomb)).toBe('Deleted account claimed Fries');
+  });
+
+  const outside = (d: Record<string, unknown>, actor: string | null = HANA) => ev('paid_outside', actor, d);
+  const ok = { user_id: SAM, payer_id: HANA, cents: 1510, method: 'other' };
+  const tomb: NameOf = (id) => (id === SAM ? 'Deleted account' : nameOf(id));
+
+  it('paid_outside names the payer and the deleted account', () => {
+    expect(describeEvent(outside(ok), tomb)).toBe("Hana marked Deleted account's $15.10 as paid outside SplitIt");
+    expect(describeEvent(outside(ok), (id) => (id === HANA ? 'You' : tomb(id)))).toBe("You marked Deleted account's $15.10 as paid outside SplitIt");
+    expect(describeEvent(outside(ok, null), tomb)).toBe("Hana marked Deleted account's $15.10 as paid outside SplitIt");
+  });
+
+  it.each<[string, Record<string, unknown>, string | null]>([
+    ['a bad user id', { ...ok, user_id: 'x' }, HANA],
+    ['a bad payer id', { ...ok, payer_id: 'x' }, HANA],
+    ['user = payer', { ...ok, user_id: HANA }, HANA],
+    ['0 cents', { ...ok, cents: 0 }, HANA],
+    ['fractional cents', { ...ok, cents: 10.5 }, HANA],
+    ['an unknown method', { ...ok, method: 'wire' }, HANA],
+    ['an actor who is not the payer', ok, PAT],
+  ])('paid_outside with %s is skipped', (_label, d, actor) => {
+    expect(describeEvent(outside(d, actor), nameOf)).toBeNull();
+  });
+
+  it('control: an unknown kind is still null', () => {
+    expect(describeEvent(ev('account_renamed', HANA, {}), nameOf)).toBeNull();
+  });
+});

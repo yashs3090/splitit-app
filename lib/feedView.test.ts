@@ -78,7 +78,7 @@ const row = (id: string, name: string, cents: number): Row => ({
   split_set_by: null,
   split_set_at: null,
 });
-const member = (userId: string) => ({ userId, displayName: FEED_NAMES[userId] ?? 'Me', venmoUsername: null, mark: null, notReceived: null });
+const member = (userId: string) => ({ userId, displayName: FEED_NAMES[userId] ?? 'Me', venmoUsername: null, deleted: false, mark: null, notReceived: null });
 
 function b1Data(over: { mode?: 'proportional' | 'equal'; sodaUnclaimed?: boolean; payerId?: string; payments?: BillData['payments'] } = {}): BillData {
   const soda = over.sodaUnclaimed ? [row(SODA, 'Soda', 0)] : [];

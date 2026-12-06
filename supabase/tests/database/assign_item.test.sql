@@ -186,7 +186,8 @@ select ok(
    from pg_proc as p where p.oid = 'private.log_claim_event()'::regprocedure),
   'log_claim_event is still security definer with an empty search_path');                          -- 3
 
--- Criterion 96 (B4, A1.3): the constraint lists exactly the 24 kinds.
+-- Criterion 96 (B4, A1.3): the constraint lists exactly these kinds (delete-account T4 added
+-- account_deleted and paid_outside, 20261130212721 / 20261130212726).
 select is(
   (select array_agg(m[1] order by m[1])
    from pg_constraint as c,
@@ -197,8 +198,8 @@ select is(
     'item_removed', 'item_changed', 'amounts_changed', 'link_rotated', 'extras_split_changed',
     'payer_changed', 'marked_paid', 'unmarked_paid', 'participant_added', 'participant_removed',
     'left', 'paid_difference', 'paid_back', 'not_received', 'moved_to_group', 'removed_from_group',
-    'assigned', 'unassigned', 'payers_changed']) as k),
-  'criterion 96: bill_events_kind_known is T5''s 22 kinds plus assigned and unassigned (24), plus who-paid''s payers_changed (25)');      -- 4
+    'assigned', 'unassigned', 'payers_changed', 'account_deleted', 'paid_outside']) as k),
+  'criterion 96: bill_events_kind_known is T5''s 22 kinds plus assigned and unassigned (24), plus who-paid''s payers_changed (25), plus delete-account''s account_deleted and paid_outside (27)');      -- 4
 
 -- ===========================================================================
 -- Static lock order (header; criterion 34 / A1.2, S4)

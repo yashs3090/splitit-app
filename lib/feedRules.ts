@@ -117,6 +117,8 @@ export const FEED_BILL_KINDS: readonly string[] = [
   'claimed',
   'unclaimed',
   'joined',
+  // Delete account (docs/specs/2026-12-01-delete-account.md C-X2, criterion 43): a roll-up line.
+  'account_deleted',
 ];
 
 export const FEED_GROUP_KINDS: readonly string[] = [
@@ -128,6 +130,8 @@ export const FEED_GROUP_KINDS: readonly string[] = [
   'bill_added',
   'bill_removed',
   'member_joined',
+  // Delete account (C-X3): a roll-up line; the Groups dot counts it like member_left.
+  'account_deleted',
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -345,6 +349,7 @@ function billVerdict(b: BillBase, ctx: FeedContext): Verdict | null {
     case 'claimed':
     case 'unclaimed':
     case 'joined':
+    case 'account_deleted':
       return { category: 'rollup' };
     default:
       return null;
@@ -387,6 +392,7 @@ function groupVerdict(g: GroupBase, ctx: FeedContext): Verdict | null {
       return { category: 'news', counterpartId: host !== undefined && isUuid(host) ? host : null };
     }
     case 'member_joined':
+    case 'account_deleted':
       return { category: 'rollup' };
     default:
       return null;

@@ -362,12 +362,15 @@ select ok(
   'updated_at is bumped by the trigger on update'
 );
 
--- Cascade: deleting the auth user removes the profile.
+-- Deleting the auth user no longer cascades (delete account T1/T2): the profile stays, same id, as
+-- an anonymised tombstone.
 delete from auth.users where id = '44444444-4444-4444-4444-444444444444';
 
-select is_empty(
-  $$ select id from public.profiles where id = '44444444-4444-4444-4444-444444444444' $$,
-  'deleting an auth user cascades to their profile'
+select results_eq(
+  $$ select display_name, username, venmo_username, deleted_at is not null
+     from public.profiles where id = '44444444-4444-4444-4444-444444444444' $$,
+  $$ values ('Deleted account'::text, null::text, null::text, true) $$,
+  'deleting an auth user leaves the profile as a "Deleted account" tombstone'
 );
 
 select * from finish();

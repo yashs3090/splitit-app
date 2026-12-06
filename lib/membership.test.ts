@@ -26,7 +26,7 @@ const T1 = '2026-11-27T10:00:00.000001+00:00';
 const T2 = '2026-11-27T10:05:00.000002+00:00';
 
 function member(userId: string): BillMember {
-  return { userId, displayName: null, venmoUsername: null, mark: null, notReceived: null };
+  return { userId, displayName: null, venmoUsername: null, deleted: false, mark: null, notReceived: null };
 }
 
 function row(id: string, name: string, unitIndex: number, groupSize: number, cents: number): BillRow {

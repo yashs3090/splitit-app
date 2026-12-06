@@ -10,6 +10,7 @@
  * two RPCs below touch only the caller's own row.
  */
 import { TIMED_OUT, within } from './asyncTimeout';
+import { normalizeDisplayName, validateDisplayName, type SaveDisplayNameReason } from './displayName';
 import { normalizeUsername, validateUsername, type SetUsernameReason } from './username';
 import { normalizeVenmoUsername } from './venmo';
 import { supabase } from './supabase';
@@ -192,6 +193,99 @@ export async function usernamesAvailable(candidates: readonly string[]): Promise
     const sent = new Set(candidates);
     if (!data.every((v): v is string => typeof v === 'string' && sent.has(v))) return { ok: false };
     return { ok: true, available: data };
+  } catch {
+    return { ok: false };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Display name (Sign in with Apple, ADR 0028). Apple sends the person's name only on the first
+// sign-in, and its id token carries none, so handle_new_user makes the profile with display_name
+// null. The app writes Apple's name once (setDisplayNameIfEmpty, never over a name already there) and
+// otherwise asks once ("What should friends call you?", saveDisplayName). Both use the existing
+// `update (display_name)` column grant on the own row (RLS profiles_update_own); no migration.
+// ---------------------------------------------------------------------------
+
+export type MyDisplayName = { ok: true; displayName: string | null } | { ok: false };
+export type SaveDisplayNameResult = { ok: true; value: string } | { ok: false; reason: SaveDisplayNameReason };
+/** `written`: the name stored, or null when the row already had one (nothing was written). */
+export type SetDisplayNameIfEmptyResult = { ok: true; written: string | null } | { ok: false };
+
+/** The caller's own display name. A blank one counts as none. Gives up after `timeoutMs` (15 s by default), as { ok: false }. */
+export async function getMyDisplayName(userId: string, timeoutMs: number = USERNAME_REQUEST_TIMEOUT_MS): Promise<MyDisplayName> {
+  try {
+    const res = await within(
+      Promise.resolve(supabase.from('profiles').select('display_name').eq('id', userId).single()),
+      timeoutMs,
+    );
+    if (res === TIMED_OUT) return { ok: false };
+    const { data, error } = res;
+    if (error || typeof data !== 'object' || data === null) return { ok: false };
+    const name = (data as { display_name?: unknown }).display_name;
+    if (!isNullableString(name)) return { ok: false };
+    return { ok: true, displayName: name === null || name.trim() === '' ? null : name };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * Normalizes and validates `rawInput` (lib/displayName.ts), then saves it as the caller's display
+ * name. No request when it's invalid. A timeout reads as 'error'; saving the same name again is
+ * harmless, so the step simply lets the person try again.
+ */
+export async function saveDisplayName(userId: string, rawInput: string): Promise<SaveDisplayNameResult> {
+  const normalized = normalizeDisplayName(rawInput);
+  const valid = validateDisplayName(normalized);
+  if (!valid.ok) return { ok: false, reason: valid.reason };
+  try {
+    const res = await within(
+      Promise.resolve(supabase.from('profiles').update({ display_name: normalized }).eq('id', userId).select('display_name')),
+      USERNAME_REQUEST_TIMEOUT_MS,
+    );
+    if (res === TIMED_OUT) return { ok: false, reason: 'error' };
+    const { data, error } = res;
+    if (error) {
+      if (error.code === '23514') return { ok: false, reason: 'invalid' };
+      if (error.code === '42501') return { ok: false, reason: 'not_allowed' };
+      return { ok: false, reason: 'error' };
+    }
+    // Zero rows: RLS hid the row (not ours) or it doesn't exist.
+    if (!Array.isArray(data) || data.length === 0) return { ok: false, reason: 'not_allowed' };
+    const stored = (data[0] as { display_name?: unknown } | undefined)?.display_name;
+    if (data.length !== 1 || typeof stored !== 'string') return { ok: false, reason: 'error' };
+    return { ok: true, value: stored };
+  } catch {
+    return { ok: false, reason: 'error' };
+  }
+}
+
+/**
+ * Writes `name` as the caller's display name only where it is still null (one UPDATE with
+ * `display_name is null`, so a name set meanwhile, or on another device, is never overwritten).
+ * No request when the name is invalid. Gives up after 15 s, as { ok: false }.
+ */
+export async function setDisplayNameIfEmpty(userId: string, name: string): Promise<SetDisplayNameIfEmptyResult> {
+  const normalized = normalizeDisplayName(name);
+  if (!validateDisplayName(normalized).ok) return { ok: false };
+  try {
+    const res = await within(
+      Promise.resolve(
+        supabase
+          .from('profiles')
+          .update({ display_name: normalized })
+          .eq('id', userId)
+          .is('display_name', null)
+          .select('display_name'),
+      ),
+      USERNAME_REQUEST_TIMEOUT_MS,
+    );
+    if (res === TIMED_OUT) return { ok: false };
+    const { data, error } = res;
+    if (error || !Array.isArray(data) || data.length > 1) return { ok: false };
+    if (data.length === 0) return { ok: true, written: null };
+    const stored = (data[0] as { display_name?: unknown } | undefined)?.display_name;
+    return typeof stored === 'string' ? { ok: true, written: stored } : { ok: false };
   } catch {
     return { ok: false };
   }

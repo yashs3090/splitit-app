@@ -41,6 +41,19 @@ delete from public.bills where join_code like 'de0de0%';
 delete from public.groups where id::text like 'de0000a0-%';
 
 \if :{?remove}
+-- Child-first, profiles last, then the auth users. Since delete account (20261130212721) deleting an
+-- auth user no longer removes its profile: the on_auth_user_deleted trigger would turn it into a
+-- "Deleted account" tombstone, and re-running this script would then fail on the frozen profile.
+-- With the profile already gone, the trigger finds nothing to do. Demo users sit only on demo
+-- bills and groups (deleted above); any participant row elsewhere goes first (its children cascade).
+delete from public.bill_participants where user_id in (
+  'de000000-0000-0000-0000-000000000004', 'de000000-0000-0000-0000-000000000005',
+  'de000000-0000-0000-0000-000000000006', 'de000000-0000-0000-0000-000000000007',
+  'de000000-0000-0000-0000-000000000008', 'de000000-0000-0000-0000-000000000009');
+delete from public.profiles where id in (
+  'de000000-0000-0000-0000-000000000004', 'de000000-0000-0000-0000-000000000005',
+  'de000000-0000-0000-0000-000000000006', 'de000000-0000-0000-0000-000000000007',
+  'de000000-0000-0000-0000-000000000008', 'de000000-0000-0000-0000-000000000009');
 delete from auth.users where id in (
   'de000000-0000-0000-0000-000000000004', 'de000000-0000-0000-0000-000000000005',
   'de000000-0000-0000-0000-000000000006', 'de000000-0000-0000-0000-000000000007',

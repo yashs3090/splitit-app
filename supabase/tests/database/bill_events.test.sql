@@ -559,8 +559,9 @@ select throws_ok(
   $$ truncate public.bill_events $$,
   '42501', 'bill_events_append_only', 'as postgres, truncating bill_events raises 42501');
 
--- Deleting R's account (a participant, not the host): R's events stay with actor_id null, and the
--- cascaded claim delete logs no unclaimed. R has a claim on Wings first.
+-- Deleting R's account (a participant, not the host). Delete account (T4): no cascade any more, so
+-- R's events and claim stay with actor_id R, and the only new event is one account_deleted by R.
+-- R has a claim on Wings first.
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a5000000-0000-0000-0000-000000000005","role":"authenticated"}';
 select public.set_claim((select id from public.line_items where bill_id = current_setting('test.x_id')::uuid and name = 'Wings'), true);
@@ -569,22 +570,29 @@ select set_config('test.r_events', (select count(*)::text from public.bill_event
 select set_config('test.x_count', (select count(*)::text from x_events), true);
 select lives_ok(
   $$ delete from auth.users where id = 'a5000000-0000-0000-0000-000000000005' $$,
-  'criterion 121: deleting a participant''s account passes the guard (actor_id set null)');
+  'criterion 121: deleting a participant''s account passes the guard');
 select is(
-  (select count(*)::int from x_events where actor_id is null),
+  (select count(*)::int from x_events
+   where actor_id = 'a5000000-0000-0000-0000-000000000005' and kind <> 'account_deleted'),
   current_setting('test.r_events')::int,
-  'criterion 121: the deleted participant''s events stay, with actor_id null ("Someone")');
-select is((select count(*)::int from x_events), current_setting('test.x_count')::int,
-  'deleting a participant''s account adds no events (no unclaimed for cascaded claims)');
+  'criterion 121: the deleted participant''s events stay, actor_id unchanged (a tombstone profile)');
+select is(
+  (select count(*)::int || ':' || count(*) filter (where kind = 'account_deleted'
+            and actor_id = 'a5000000-0000-0000-0000-000000000005' and details = '{}'::jsonb)
+   from x_events),
+  (current_setting('test.x_count')::int + 1) || ':1',
+  'deleting a participant''s account adds exactly one event, account_deleted by them (no unclaimed)');
 
--- Deleting H's account (as postgres; the test role may not SET ROLE supabase_auth_admin) cascades
--- to bill X and its events. Y's events are untouched.
+-- Deleting H's account (as postgres; the test role may not SET ROLE supabase_auth_admin) keeps
+-- bill X (others are on it) and its events, plus one account_deleted. Y's events are untouched.
 select set_config('test.y_count', (select count(*)::text from public.bill_events where bill_id = current_setting('test.y_id')::uuid), true);
+select set_config('test.x_count2', (select count(*)::text from public.bill_events where bill_id = current_setting('test.x_id')::uuid), true);
 select lives_ok(
   $$ delete from auth.users where id = 'a1000000-0000-0000-0000-000000000001' $$,
   'criterion 121: deleting the host''s account passes the guard');
-select is((select count(*)::int from public.bill_events where bill_id = current_setting('test.x_id')::uuid), 0,
-  'criterion 121: deleting bill X (by deleting H) cascades and removes X''s events');
+select is((select count(*)::int from public.bill_events where bill_id = current_setting('test.x_id')::uuid),
+  current_setting('test.x_count2')::int + 1,
+  'criterion 121: deleting H keeps bill X and its events, plus one account_deleted');
 select is(
   (select count(*)::int from public.bill_events where bill_id = current_setting('test.y_id')::uuid),
   current_setting('test.y_count')::int,

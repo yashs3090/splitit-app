@@ -62,7 +62,13 @@ select set_config('test.d_name', (select username from public.profiles where id 
 -- ---------------------------------------------------------------------------
 select has_column('public', 'profiles', 'username', 'c1: profiles has username');
 select col_type_is('public', 'profiles', 'username', 'text', 'c1: username is text');
-select col_not_null('public', 'profiles', 'username', 'c1 (A1.1): username is NOT NULL');
+-- Delete account T1 (20261130212719): NOT NULL became CHECK profiles_username_present (a tombstone
+-- has no username); a live profile still always has one.
+select ok(
+  exists (select 1 from pg_constraint as c
+          where c.conrelid = 'public.profiles'::regclass and c.conname = 'profiles_username_present'
+            and pg_get_constraintdef(c.oid) = 'CHECK (((username IS NOT NULL) OR (deleted_at IS NOT NULL)))'),
+  'c1 (A1.1): username is required on a live profile (CHECK profiles_username_present)');
 select col_hasnt_default('public', 'profiles', 'username', 'c1: username has no column default (a trigger fills it)');
 select is(
   (select count(distinct username)::int from public.profiles
@@ -511,14 +517,16 @@ select is(
   'ann-un-fx|' || current_setting('test.pick'),
   'A2.8: after the refused combined updates, venmo_username is the owner''s and username is unchanged');
 
--- Account deletion still cascades the profile; the handle is then free for someone new (A2.7).
+-- Account deletion (delete account T1/T2: a tombstone, no longer a cascade) clears the username;
+-- the handle is then free for someone new (A2.7, Q4).
 select set_config('test.i_name',
   (select username from public.profiles where id = '5a000009-0000-0000-0000-000000000009'), true)
   is not null as i_set;
 delete from auth.users where id = '5a000009-0000-0000-0000-000000000009';
 select is(
-  (select count(*)::int from public.profiles where id = '5a000009-0000-0000-0000-000000000009'),
-  0, 'A2.5: deleting I''s account deletes its profile (cascade)');
+  (select coalesce(username, '<null>') || '|' || (deleted_at is not null)::text
+   from public.profiles where id = '5a000009-0000-0000-0000-000000000009'),
+  '<null>|true', 'A2.5: deleting I''s account leaves a tombstone with no username');
 select lives_ok(
   format($$ insert into public.profiles (id, display_name, username) values ('5a00000a-0000-0000-0000-00000000000a', 'Jo', %L) $$,
          current_setting('test.i_name')),

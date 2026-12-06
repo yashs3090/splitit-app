@@ -155,6 +155,16 @@ export function initialPaidFields(state: PayersState, participantIds: readonly s
   });
 }
 
+/**
+ * Delete account MR-5 (criterion 44): who the Who paid? page lists, in participant order. A deleted
+ * account isn't offered as a new payer; a current payer (one person, or a split row) stays, so the
+ * host can see and move their amount (MR-2: a deleted payer stays the payer until then).
+ */
+export function payerPickerIds(participants: readonly { userId: string; deleted: boolean }[], state: PayersState): string[] {
+  const paying = new Set(state.payers.map((p) => p.userId));
+  return participants.filter((p) => !p.deleted || paying.has(p.userId)).map((p) => p.userId);
+}
+
 export type PaidRowState =
   | { userId: string; kind: 'blank' }
   /** `cents`: what this row pays. In percent mode, `hundredths` is what was typed. */

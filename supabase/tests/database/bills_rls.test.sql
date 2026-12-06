@@ -412,18 +412,28 @@ select is(
 );
 
 -- ---------------------------------------------------------------------------
--- Criterion 20: deleting H's auth user cascades through X (as postgres)
+-- Criterion 20, as changed by delete account (T4): deleting H's auth user (as postgres) no longer
+-- cascades through X. X has other participants, so it stays exactly as it was, host H included.
 -- ---------------------------------------------------------------------------
+select set_config('test.x_parts', (select md5(coalesce(string_agg(bp::text, ',' order by bp.user_id), ''))
+  from public.bill_participants as bp where bp.bill_id = 'b1000000-0000-0000-0000-000000000001'), true);
+select set_config('test.x_claims', (select md5(coalesce(string_agg(c::text, ',' order by c.line_item_id, c.user_id), ''))
+  from public.claims as c where c.bill_id = 'b1000000-0000-0000-0000-000000000001'), true);
 delete from auth.users where id = 'a1000000-0000-0000-0000-000000000001';
 
-select is((select count(*)::int from public.bills where id = 'b1000000-0000-0000-0000-000000000001'), 0,
-  'criterion 20: deleting H removes bill X');
-select is((select count(*)::int from public.line_items where bill_id = 'b1000000-0000-0000-0000-000000000001'), 0,
-  'criterion 20: ... and X''s rows');
-select is((select count(*)::int from public.bill_participants where bill_id = 'b1000000-0000-0000-0000-000000000001'), 0,
-  'criterion 20: ... and X''s participants');
-select is((select count(*)::int from public.claims where bill_id = 'b1000000-0000-0000-0000-000000000001'), 0,
-  'criterion 20: ... and X''s claims');
+select is((select host_id from public.bills where id = 'b1000000-0000-0000-0000-000000000001'),
+  'a1000000-0000-0000-0000-000000000001'::uuid,
+  'criterion 20: deleting H''s account keeps bill X, still hosted by H''s (tombstone) profile');
+select is((select count(*)::int from public.line_items where bill_id = 'b1000000-0000-0000-0000-000000000001'), 3,
+  'criterion 20: ... X''s three rows stay');
+select is((select md5(coalesce(string_agg(bp::text, ',' order by bp.user_id), ''))
+  from public.bill_participants as bp where bp.bill_id = 'b1000000-0000-0000-0000-000000000001'),
+  current_setting('test.x_parts'),
+  'criterion 20: ... X''s participant rows are unchanged');
+select is((select md5(coalesce(string_agg(c::text, ',' order by c.line_item_id, c.user_id), ''))
+  from public.claims as c where c.bill_id = 'b1000000-0000-0000-0000-000000000001'),
+  current_setting('test.x_claims'),
+  'criterion 20: ... X''s claims are unchanged');
 select is(
   (select (select count(*) from public.bills where id = 'b2000000-0000-0000-0000-000000000002')
         + (select count(*) from public.claims where bill_id = 'b2000000-0000-0000-0000-000000000002'))::int,

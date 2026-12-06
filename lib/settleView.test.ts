@@ -909,6 +909,7 @@ const member = (userId: string, displayName: string | null, venmoUsername: strin
   userId,
   displayName,
   venmoUsername,
+  deleted: false,
   mark: markCents === null ? null : fakeMark(markCents, BILL_AT, A),
   notReceived: null,
 });

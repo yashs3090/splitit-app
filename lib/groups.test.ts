@@ -89,6 +89,8 @@ function rawSnapshot(payments = W1.input.payments): Json {
       display_name: NAMES[id],
       venmo_username: id === BEN ? null : `${NAMES[id]?.toLowerCase()}-venmo`,
       joined_at: TS,
+      // Delete account T3/T6: every member carries `deleted` (Dee's account was deleted here).
+      deleted: id === DEE,
     })),
     bills: W1.input.bills.map((b) => ({
       id: b.id,
@@ -153,7 +155,8 @@ describe('fetchGroupSnapshot', () => {
     expect(s.group).toEqual({ id: GROUP, name: 'Tahoe trip', joinCode: CODE, createdBy: ANA, createdAt: TS });
     expect(s.me).toEqual({ hidden: false, notPartBillIds: [] });
     expect(s.members.map((m) => m.userId)).toEqual([...MEMBERS]);
-    expect(s.members[1]).toEqual({ userId: BEN, displayName: 'Ben', venmoUsername: null, joinedAt: TS });
+    expect(s.members[1]).toEqual({ userId: BEN, displayName: 'Ben', venmoUsername: null, joinedAt: TS, deleted: false });
+    expect(s.members.map((m) => m.deleted)).toEqual(MEMBERS.map((id) => id === DEE));
     expect(s.bills).toHaveLength(2);
     expect(s.bills[0]?.rows.find((r) => r.id === ROW)).toEqual({
       id: ROW,
@@ -382,6 +385,10 @@ describe('fetchGroupSnapshot', () => {
     ['a not_part bill id when there are no bills', (s) => (s.bills = []) && (s.me.not_part_bill_ids = [DINNER_ID])],
     ['a bad timestamp', (s) => (s.bills[0].created_at = 'yesterday')],
     ['a bad Venmo username', (s) => (s.members[0].venmo_username = 'a b')],
+    // Delete account T6 (criterion 41): `deleted` is required and boolean.
+    ['a member without deleted', (s) => delete s.members[0].deleted],
+    ['a null deleted', (s) => (s.members[0].deleted = null)],
+    ['a string deleted', (s) => (s.members[0].deleted = 'false')],
     ['rows not an array', (s) => (s.bills[0].rows = {})],
   ];
 

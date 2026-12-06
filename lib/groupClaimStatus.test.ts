@@ -99,7 +99,7 @@ function billDataOf(rows: readonly CaseRow[]): BillData {
       payer_id: ANA,
     },
     rows: billRows,
-    participants: [V, ANA, BEN].map((userId) => ({ userId, displayName: null, venmoUsername: null, mark: null, notReceived: null })),
+    participants: [V, ANA, BEN].map((userId) => ({ userId, displayName: null, venmoUsername: null, deleted: false, mark: null, notReceived: null })),
     claims,
     payers: [],
     payments: [],

@@ -146,6 +146,11 @@ export type BillMark = SettleMark;
  */
 export type BillMember = BillParticipant & {
   venmoUsername: string | null;
+  /**
+   * The account was deleted (profiles.deleted_at set; delete account T6). Their name reads
+   * "Deleted account" (stored, no mapping). False when RLS hides the profile.
+   */
+  deleted: boolean;
   mark: BillMark | null;
   notReceived: SettleNotReceived | null;
 };
@@ -208,15 +213,15 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const JOIN_CODE_RE = /^[0-9a-f]{20}$/;
 const MAX_PARTS = 20;
 const MY_BILLS_LIMIT = 20;
-/** fetchSettleData reads at most this many bills (Home lists at most MY_BILLS_LIMIT). */
-const SETTLE_DATA_MAX_BILLS = MY_BILLS_LIMIT;
+/** fetchSettleData reads at most this many bills (Home lists at most MY_BILLS_LIMIT). Exported for lib/accountDeletion.ts's batches. */
+export const SETTLE_DATA_MAX_BILLS = MY_BILLS_LIMIT;
 /**
  * PostgREST cuts every response at `max_rows` without an error (1000 locally, supabase/config.toml;
  * verify the hosted project's setting). fetchSettleData asks for rows 0..999 with an exact count and
  * treats a response with fewer rows than its count (any lower max_rows; review R7), a missing count,
  * or a full page as a cut-off list (A1, SE-ENG-9).
  */
-const SETTLE_DATA_ROW_CAP = 1000;
+export const SETTLE_DATA_ROW_CAP = 1000;
 
 // Explicit relationship hints: bills ↔ profiles is ambiguous to PostgREST (host_id, and many-to-many
 // through bill_participants; PGRST201 verified against the local stack), so name the foreign key.
@@ -227,7 +232,8 @@ const BILL_COLUMNS =
 const ROW_COLUMNS =
   'id, name, note, group_position, unit_index, group_size, total_cents, split_set_by, split_set_at, kind, applies_to';
 // The mark columns left bill_participants in who-paid 4a (A1.3): marks are bill_payments entries now.
-const PARTICIPANT_COLUMNS = 'user_id, joined_at, profile:profiles!bill_participants_user_id_fkey(display_name, venmo_username)';
+// Delete account T6 (criterion 41): deleted_at is client-readable (20261130212719_account_tombstone.sql).
+const PARTICIPANT_COLUMNS = 'user_id, joined_at, profile:profiles!bill_participants_user_id_fkey(display_name, venmo_username, deleted_at)';
 const CLAIM_COLUMNS = 'line_item_id, user_id, parts';
 /** Who paid (A1.4). Each read names its columns and asks for an exact count (fails closed when cut). */
 export const BILL_PAYER_COLUMNS = 'user_id, paid_cents';
@@ -256,7 +262,8 @@ type DbFunction =
   | 'remove_participant'
   | 'leave_bill'
   | 'my_bills'
-  | 'mark_bill_seen';
+  | 'mark_bill_seen'
+  | 'mark_paid_outside';
 
 /**
  * SQLSTATE → code, per function. 42501 is common to all: the functions' own not_allowed (signed
@@ -289,6 +296,7 @@ const ERRORS_BY_FUNCTION: Record<DbFunction | 'read', Readonly<Record<string, Bi
   // Bill markers D2/D3: only 42501 (signed out; not on the bill or no such bill) is mapped.
   my_bills: {},
   mark_bill_seen: {},
+  mark_paid_outside: {}, // 22023 has several meanings: see ERRORS_BY_MESSAGE
   read: {},
 };
 
@@ -356,6 +364,19 @@ const ERRORS_BY_MESSAGE: Partial<Record<DbFunction, Readonly<Record<string, Read
   // Sent via Venmo D4: a former payer (payer_changed) or a stale cents/time token (mark_changed).
   mark_not_received: {
     '22023': { payer_changed: 'payer_changed', mark_changed: 'mark_changed', invalid_amount: 'invalid_bill', in_group: 'in_group' },
+  },
+  // Delete account A1 Q3 (20261130212726_account_deleted_settle.sql). mark_changed: the ledger moved
+  // since the screen computed the amount (refetch). all_zero / invalid_*: a stale screen or a bug.
+  mark_paid_outside: {
+    '22023': {
+      invalid_amount: 'invalid_bill',
+      invalid_plan_key: 'invalid_bill',
+      payers_stale: 'payers_stale',
+      all_zero: 'invalid_bill',
+      not_complete: 'not_complete',
+      mark_changed: 'mark_changed',
+      in_group: 'in_group',
+    },
   },
   // People and invites D7: one message each, plus groups' in_group (A1.8: a group bill's people
   // come from the group).
@@ -485,13 +506,27 @@ function parseVenmoUsername(profile: unknown): string | null {
   return check(isVenmoUsernameOrNull(profile.venmo_username), profile.venmo_username as string | null);
 }
 
+/**
+ * The embedded profile's deleted_at as a flag (delete account T6, criterion 41): null → false, a
+ * timestamp → true, a profile RLS hides → false. The key is required: missing, or any other value,
+ * is malformed (an older database or a broken read fails closed).
+ */
+function parseDeleted(profile: unknown): boolean {
+  if (profile === null || profile === undefined) return false;
+  if (!isObject(profile) || !('deleted_at' in profile)) throw new Malformed();
+  const at = profile.deleted_at;
+  if (at === null) return false;
+  return check(isTimestamp(at), true);
+}
+
 /** A participant row: the user and their profile. Marks are read from the ledger (parseLedger). */
-function parseParticipant(v: unknown): { userId: string; displayName: string | null; venmoUsername: string | null } {
+function parseParticipant(v: unknown): { userId: string; displayName: string | null; venmoUsername: string | null; deleted: boolean } {
   if (!isObject(v)) throw new Malformed();
   return {
     userId: check(isUuid(v.user_id), v.user_id as string),
     displayName: parseDisplayName(v.profile),
     venmoUsername: parseVenmoUsername(v.profile),
+    deleted: parseDeleted(v.profile),
   };
 }
 
@@ -926,6 +961,40 @@ export async function unmarkPaid(billId: string, userId: string, payerId: string
   return 'error' in res ? fail(res.error) : { ok: true };
 }
 
+/**
+ * mark_paid_outside (delete account A1 Q3): the payer (the caller) records that the deleted account
+ * `userId` paid them `cents` outside SplitIt, method 'other', under the plan key the screen showed.
+ * `expectedNet` is the pair's ledger net (userId → caller, transfers' pairState) the screen computed
+ * the amount from: the database refuses a moved ledger (mark_changed, refetch) and treats a retry whose
+ * result is already stored as a no-op (`created: false`). Only a current payer, only for a deleted
+ * participant: anyone else gets not_allowed. Refused here with no rpc: a non-UUID bill (not_found); a
+ * non-UUID user, cents outside 1..99,999,999, a net that isn't an integer in ±99,999,999, or a bad
+ * plan key (invalid_bill).
+ */
+export async function markPaidOutside(
+  billId: string,
+  userId: string,
+  expectedNet: number,
+  cents: number,
+  planKey: string | null,
+): Promise<BillResult<{ recordedAt: string; created: boolean }>> {
+  if (!isUuid(billId)) return fail('not_found');
+  const netOk = isInt(expectedNet) && Math.abs(expectedNet) <= SETTLE_MAX_CENTS;
+  if (!isUuid(userId) || !isSettleCents(cents) || !netOk || !isPlanKeyOrNull(planKey)) return fail('invalid_bill');
+  const res = await callRpc('mark_paid_outside', {
+    p_bill_id: billId,
+    p_user_id: userId,
+    p_expected_net: expectedNet,
+    p_cents: cents,
+    p_plan_key: planKey,
+  });
+  if ('error' in res) return fail(res.error);
+  // `returns table (recorded_at, created)` arrives as a one-element array.
+  const row: unknown = Array.isArray(res.data) && res.data.length === 1 ? res.data[0] : null;
+  if (!isObject(row) || !isBoolean(row.created) || !isTimestamp(row.recorded_at)) return fail('network');
+  return { ok: true, recordedAt: row.recorded_at, created: row.created };
+}
+
 // ---------------------------------------------------------------------------
 // Membership (people and invites D3). None of these changes anyone's money: the database refuses
 // to remove someone with a claim, a mark or the payer role (rule L3).
@@ -967,7 +1036,7 @@ export async function leaveBill(billId: string): Promise<BillResult> {
 
 type Raw = { data: unknown; error: unknown };
 /** A read made with `{ count: 'exact' }`: supabase-js adds the total number of matching rows. */
-type CountedRaw = Raw & { count?: number | null };
+export type CountedRaw = Raw & { count?: number | null };
 
 /**
  * The ledger reads of one or more bills (who paid A1.4): bill_payers, bill_payments (ordered by
@@ -1088,7 +1157,7 @@ export async function markBillSeen(billId: string): Promise<BillResult> {
  * fetchPeopleCounts): data not an array, no numeric count, fewer rows than the count (a lower
  * max_rows; review R7), or a full page of 1,000 rows (second guard).
  */
-function isCutOff(r: CountedRaw): boolean {
+export function isCutOff(r: CountedRaw): boolean {
   return (
     !Array.isArray(r.data) ||
     typeof r.count !== 'number' ||

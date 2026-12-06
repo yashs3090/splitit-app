@@ -8,11 +8,13 @@
 // - the Profile tab (app/(app)/(tabs)/profile.tsx, route /profile): no back control, the tab bar leads away;
 // - /account (app/(app)/account.tsx), pushed above the tabs from Settle's and VenmoPrompt's Venmo links,
 //   with a Back that returns to the screen the person came from (a tab can't sit above Settle).
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AddNameRow } from '@/components/AddNameRow';
+import { DeleteAccountRow } from '@/components/DeleteAccountRow';
 import { PeopleList } from '@/components/PeopleList';
 import { BackHeader } from '@/components/ui/BackHeader';
 import { Banner, BannerText } from '@/components/ui/Banner';
@@ -32,6 +34,7 @@ import { layout, space, type, useTheme } from '@/lib/theme';
 import { APPEARANCE_COPY, setThemePreference, THEME_PREFERENCE_OPTIONS, useThemePreference } from '@/lib/themePreference';
 import { usePeople } from '@/lib/usePeople';
 import { atUsername, USERNAME_GATE_COPY } from '@/lib/username';
+import { markDisplayNameSet } from '@/lib/useDisplayNameStatus';
 import { useUsernameStatus } from '@/lib/useUsernameStatus';
 import { normalizeVenmoUsername, VENMO_USERNAME_ERROR } from '@/lib/venmo';
 
@@ -70,6 +73,13 @@ export function ProfileScreen({ withBack }: { withBack: boolean }) {
   // Refs guard against double presses (state updates land a render later) and late responses.
   const savingRef = useRef(false);
   const signingOutRef = useRef(false);
+  // Account deletion (criterion 45): a double tap pushes /delete-account once; cleared when Profile is back in view.
+  const openingDeleteRef = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      openingDeleteRef.current = false;
+    }, []),
+  );
   const latestLoad = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
@@ -156,6 +166,12 @@ export function ProfileScreen({ withBack }: { withBack: boolean }) {
 
   const onBack = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
+  function openDeleteAccount() {
+    if (openingDeleteRef.current) return;
+    openingDeleteRef.current = true;
+    router.push('/delete-account');
+  }
+
   return (
     <>
       {withBack ? (
@@ -191,6 +207,17 @@ export function ProfileScreen({ withBack }: { withBack: boolean }) {
               <Text style={[type.body, { color: colors.textMuted }]}>
                 {load.displayName ?? displayNameFor(session?.user)}
               </Text>
+            ) : null}
+            {load.status === 'ready' && load.displayName === null ? (
+              // No name yet (skipped "What should friends call you?", ADR 0028 SIWA-13): friends see
+              // "A friend". An opt-in field saved in place; the name step stays closed.
+              <AddNameRow
+                userId={userId}
+                onSaved={(name) => {
+                  setLoad((prev) => (prev.status === 'ready' ? { ...prev, displayName: name } : prev));
+                  markDisplayNameSet(userId, name);
+                }}
+              />
             ) : null}
             {username.status === 'ready' ? (
               // Usernames A3.9: read-only once picked. While still provisional (the layout's gate normally
@@ -291,6 +318,11 @@ export function ProfileScreen({ withBack }: { withBack: boolean }) {
               style={styles.signOut}
             />
           </View>
+
+          {/* Account deletion (docs/specs/2026-12-01-delete-account.md C-P1): last, apart from Sign out. */}
+          <View style={styles.deleteFooter}>
+            <DeleteAccountRow onPress={openDeleteAccount} />
+          </View>
         </View>
       </ScrollView>
     </>
@@ -353,4 +385,6 @@ const styles = StyleSheet.create({
   // Sign out sits apart from everything above it: 24 (section gap) + 8 = 32.
   footer: { gap: space.md, marginTop: space.sm },
   signOut: { alignSelf: 'center' },
+  // Its own space under Sign out (24 + 8), so the two never read as a pair of choices.
+  deleteFooter: { marginTop: space.sm },
 });

@@ -92,11 +92,32 @@ describe('FEED_BILL_KINDS / FEED_GROUP_KINDS', () => {
         'claimed',
         'unclaimed',
         'joined',
+        // Delete account (docs/specs/2026-12-01-delete-account.md C-X2, criterion 43): a roll-up line.
+        'account_deleted',
       ].sort(),
     );
     expect([...FEED_GROUP_KINDS].sort()).toEqual(
-      ['payment_recorded', 'payment_undone', 'expense_added', 'expense_edited', 'expense_deleted', 'bill_added', 'bill_removed', 'member_joined'].sort(),
+      [
+        'payment_recorded',
+        'payment_undone',
+        'expense_added',
+        'expense_edited',
+        'expense_deleted',
+        'bill_added',
+        'bill_removed',
+        'member_joined',
+        // Delete account (C-X3): a roll-up line.
+        'account_deleted',
+      ].sort(),
     );
+  });
+
+  it('account_deleted is a roll-up that never counts, on bills and groups (delete account C-X2 / C-X3)', () => {
+    for (const e of [ROLLUP_EVENTS.accountDeleted, MORE_EVENTS.accountDeleted]) {
+      const item = classifyFeedEvent(e, ctx);
+      expect(item?.category).toBe('rollup');
+      expect(item?.counts).toBe(false);
+    }
   });
 });
 

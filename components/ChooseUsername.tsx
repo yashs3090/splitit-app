@@ -233,8 +233,8 @@ export function UsernameCheckFailed({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-/** Android's back button stays on the step (A3.10). Web back is covered by the gate itself. */
-function useStayOnStep() {
+/** Android's back button stays on the step (A3.10). Web back is covered by the gate itself. Shared with the name step. */
+export function useStayOnStep() {
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
@@ -242,7 +242,8 @@ function useStayOnStep() {
   }, []);
 }
 
-function StepFrame({ children }: { children: ReactNode }) {
+/** Shared with the name step (components/ChooseDisplayName.tsx). */
+export function StepFrame({ children }: { children: ReactNode }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   return (
@@ -257,8 +258,11 @@ function StepFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** Signing out is always possible from the step (A3.10). Same action and copy as Profile's. */
-function SignOut() {
+/**
+ * Signing out is always possible from the step (A3.10). Same action and copy as Profile's. Shared with
+ * the name step (components/ChooseDisplayName.tsx).
+ */
+export function SignOut() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const busyRef = useRef(false);

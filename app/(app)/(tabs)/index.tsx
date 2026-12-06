@@ -40,7 +40,7 @@ import { SectionHeader } from '@/components/ui/SectionHeader';
 import { VenmoPrompt } from '@/components/VenmoPrompt';
 import { useSession } from '@/lib/auth';
 import { fetchPeopleCounts, fetchSettleData, listMyBills, markBillSeen, type BillData, type BillSummary } from '@/lib/bills';
-import { makeNameOf, splitInputFor } from '@/lib/billView';
+import { makeNameOf } from '@/lib/billView';
 import {
   addedNotice,
   dismissKey,
@@ -49,6 +49,7 @@ import {
   stillDismissed,
 } from '@/lib/homeMarkers';
 import {
+  billSettlePlanOf,
   FIRST_SETTLE_WAIT_MS,
   HOME_COPY,
   sectionToggleA11y,
@@ -60,7 +61,7 @@ import {
   settledToggleText,
   type HomeSettleFacts,
 } from '@/lib/homeSections';
-import { ledgerSettlePlan, type BillSettlePlan } from '@/lib/settle';
+import type { BillSettlePlan } from '@/lib/settle';
 import { publishTabsBadge, tabsBadgeCount } from '@/lib/tabBadges';
 import { layout, ROW_MIN_HEIGHT, space, TOUCH_TARGET, type, useTheme } from '@/lib/theme';
 
@@ -84,11 +85,8 @@ function settleFactsOf(bills: ReadonlyMap<string, BillData>, myId: string): Sett
   const out = new Map<string, HomeSettleFacts>();
   for (const [id, data] of bills) {
     try {
-      const { plan } = ledgerSettlePlan(
-        splitInputFor(data, data.claims),
-        { payerId: data.bill.payer_id, payers: data.payers, payments: data.payments, flags: data.flags },
-        { allowEarly: true },
-      );
+      // The one plan builder (lib/homeSections.ts), shared with the delete-account check.
+      const plan = billSettlePlanOf(data);
       out.set(id, { plan, nameOf: makeNameOf(data.participants, myId) });
     } catch {
       // Left out: a missing pill is harmless, a wrong one isn't (HM-5).

@@ -69,6 +69,7 @@ function member(userId: string, marked = false): BillMember {
     userId,
     displayName: NAMES[userId] ?? null,
     venmoUsername: null,
+    deleted: false,
     mark: marked ? fakeMark(1200, '2026-11-20T20:00:00.000Z', ANA) : null,
     notReceived: null,
   };
@@ -128,7 +129,7 @@ function tahoeSnapshot(extra: string[] = []) {
   const s = snapshotOf(W1.input);
   return {
     ...s,
-    members: [...s.members, ...extra.map((userId) => ({ userId, displayName: NAMES[userId] ?? null, venmoUsername: null, joinedAt: '2026-11-21T12:00:00.000Z' }))],
+    members: [...s.members, ...extra.map((userId) => ({ userId, displayName: NAMES[userId] ?? null, venmoUsername: null, joinedAt: '2026-11-21T12:00:00.000Z', deleted: false }))],
   };
 }
 

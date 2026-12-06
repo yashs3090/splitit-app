@@ -577,20 +577,37 @@ set constraints all deferred;
 -- ---------------------------------------------------------------------------
 -- A-18b (B4): the host's account is deleted (bill U, split, with an entry and a flag)
 -- ---------------------------------------------------------------------------
+-- Delete account (T4): account deletion no longer cascades, so the bill, its payers, the entry and
+-- the flag all stay exactly as they were (contract T, MR-1). Was: none of them remain.
 select pg_temp.mk(pg_temp.u('0006a0'), 'u', jsonb_build_array(pg_temp.item('Udon', 1000)), 0, 1000);
 select pg_temp.join(u, 'u') from unnest(array[pg_temp.u('0006b0'), pg_temp.u('0006c0')]) as u;
 select pg_temp.sp(pg_temp.u('0006a0'), 'u',
   pg_temp.pj(array[pg_temp.u('0006a0'), pg_temp.u('0006b0')], array[600, 400]));
 select pg_temp.e('u', pg_temp.u('0006c0'), pg_temp.u('0006b0'), 200);
 select pg_temp.f('u', pg_temp.u('0006c0'), pg_temp.u('0006a0'), 100);
+create temp table a18b_before as
+  select 'payers' as t, md5(coalesce(string_agg(bp::text, ',' order by bp.user_id), '')) as h
+    from public.bill_payers as bp where bp.bill_id = pg_temp.bid('u')
+  union all
+  select 'payments', md5(coalesce(string_agg(e::text, ',' order by e.id), ''))
+    from public.bill_payments as e where e.bill_id = pg_temp.bid('u')
+  union all
+  select 'flags', md5(coalesce(string_agg(f::text, ',' order by f.from_user, f.to_user), ''))
+    from public.bill_payment_flags as f where f.bill_id = pg_temp.bid('u');
 select lives_ok(
   format($f$ delete from auth.users where id = %L $f$, pg_temp.u('0006a0')),
   'A-18b: deleting the host of a split bill with entries succeeds');
-select is(
-  (select count(*)::int from public.bill_payers where bill_id = pg_temp.bid('u'))
-  + (select count(*)::int from public.bill_payments where bill_id = pg_temp.bid('u'))
-  + (select count(*)::int from public.bill_payment_flags where bill_id = pg_temp.bid('u')),
-  0, 'A-18b: no bill_payers, bill_payments or flags rows remain for the bill');
+select results_eq(
+  $$ select 'payers' as t, md5(coalesce(string_agg(bp::text, ',' order by bp.user_id), '')) as h
+       from public.bill_payers as bp where bp.bill_id = pg_temp.bid('u')
+     union all
+     select 'payments', md5(coalesce(string_agg(e::text, ',' order by e.id), ''))
+       from public.bill_payments as e where e.bill_id = pg_temp.bid('u')
+     union all
+     select 'flags', md5(coalesce(string_agg(f::text, ',' order by f.from_user, f.to_user), ''))
+       from public.bill_payment_flags as f where f.bill_id = pg_temp.bid('u') $$,
+  $$ select t, h from a18b_before $$,
+  'A-18b: bill_payers, bill_payments and flags rows of the bill are unchanged');
 
 -- ---------------------------------------------------------------------------
 -- A-18c (B5): Groups
