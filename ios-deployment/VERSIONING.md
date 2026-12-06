@@ -1,5 +1,11 @@
 # Updating the app version and build number (iOS)
 
+## Current state (update this line with each release)
+
+- **Live / in review:** version **1.0.0**, build **4** (uploaded 2026-12-06, resubmitted for review).
+- **Next release:** `app.json` is set to **1.0.1 (1)**. Its next archive is the first update after 1.0.0 is live.
+- **If Apple rejects 1.0.0 again:** set `app.json` back to `"version": "1.0.0"` with `"buildNumber": "5"`, prebuild, archive and upload, then resubmit 1.0.0. Return to 1.0.1 (1) afterwards.
+
 ## The two numbers
 
 | | **Version** (`1.0.0`) | **Build** (`4`) |
