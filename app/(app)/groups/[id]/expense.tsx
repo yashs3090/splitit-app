@@ -61,6 +61,7 @@ import {
   saveBlockText,
   shareFieldError,
   readOnlySummary,
+  expenseMemberIds,
   type ExpenseForm,
 } from '@/lib/groupExpenseForm';
 import {
@@ -214,9 +215,10 @@ function ExpenseEditor({ groupId, myId, expenseId, snapshot, version, finished, 
   const headerHeight = useContext(HeaderHeightContext) ?? 0;
   const isEdit = expenseId !== null;
 
-  const memberIds = useMemo(() => snapshot.members.map((m) => m.userId), [snapshot]);
   const nameOf = useMemo(() => groupNameOf(snapshot.members, myId), [snapshot, myId]);
   const latest = isEdit ? (snapshot.expenses.find((e) => e.id === expenseId) ?? null) : null;
+  // Account deletion MR-5: deleted members aren't offered, unless this expense already includes them.
+  const memberIds = useMemo(() => expenseMemberIds(snapshot.members, latest), [snapshot, latest]);
 
   // The expense this form was loaded from (edit): its version is what Save sends.
   const [base, setBase] = useState<SnapshotExpense | null>(latest);

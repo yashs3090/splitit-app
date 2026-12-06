@@ -25,6 +25,7 @@ const member = (userId: string, displayName: string | null, mark: BillMember['ma
   userId,
   displayName,
   venmoUsername: null,
+  deleted: false,
   mark,
   notReceived: null,
 });

@@ -323,12 +323,19 @@ reset role;
 select is((select count(*)::int from public.bill_events where bill_id = current_setting('test.y_id')::uuid), 0,
   'R3: the deleted bill''s events are gone');
 
--- Account delete (auth.users, as postgres) of the host cascades bill X and its events.
+-- Account delete (auth.users, as postgres) of the host. Delete account (T4): no cascade any more;
+-- bill X keeps its events and gains one account_deleted by the host (the guard allows the insert).
+select set_config('test.x_events', (select count(*)::text from public.bill_events
+  where bill_id = current_setting('test.x_id')::uuid), true);
 select lives_ok(
   $$ delete from auth.users where id = 'b1000000-0000-0000-0000-000000000001' $$,
   'R3: deleting the host''s account still works');
-select is((select count(*)::int from public.bill_events where bill_id = current_setting('test.x_id')::uuid), 0,
-  'R3: the host''s account delete removed bill X''s events');
+select is(
+  (select count(*)::int || ':' || count(*) filter (where kind = 'account_deleted'
+            and actor_id = 'b1000000-0000-0000-0000-000000000001')
+   from public.bill_events where bill_id = current_setting('test.x_id')::uuid),
+  (current_setting('test.x_events')::int + 1) || ':1',
+  'R3: the host''s account delete kept bill X''s events and added one account_deleted');
 
 select * from finish();
 rollback;

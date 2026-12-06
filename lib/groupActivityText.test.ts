@@ -145,3 +145,18 @@ describe('paymentsFromEvents', () => {
     expect([...m.entries()]).toEqual([[PAY, { from: BEN, to: ANA, cents: 500 }]]);
   });
 });
+
+// Delete account (docs/specs/2026-12-01-delete-account.md C-X3, criterion 43).
+describe('account_deleted (C-X3)', () => {
+  it.each<[string, string | null]>([
+    ['a member', ANA],
+    ['a null actor', null],
+    ['an unknown id', GONE],
+  ])('reads C-X3 whatever the actor (%s)', (_label, actor) => {
+    expect(say(ev('account_deleted', actor, {}))).toBe('Someone deleted their account and left the group');
+  });
+
+  it('control: an unknown kind is still null', () => {
+    expect(say(ev('account_renamed', ANA, {}))).toBeNull();
+  });
+});

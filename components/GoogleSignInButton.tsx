@@ -14,6 +14,8 @@ import { useFocusRing } from './ui/useFocusRing';
 type Props = {
   label: string;
   busy: boolean;
+  /** Off without the spinner, e.g. while the Apple sign-in is open (one sign-in at a time). */
+  disabled?: boolean;
   onPress: () => void;
 };
 
@@ -29,22 +31,23 @@ function GoogleMark() {
   );
 }
 
-export function GoogleSignInButton({ label, busy, onPress }: Props) {
+export function GoogleSignInButton({ label, busy, disabled = false, onPress }: Props) {
+  const off = busy || disabled;
   const { scheme } = useTheme();
   const g = googleButtonColors[scheme];
   const { focusProps, ringStyle } = useFocusRing();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled: busy, busy }}
-      disabled={busy}
+      accessibilityState={{ disabled: off, busy }}
+      disabled={off}
       onPress={onPress}
       {...focusProps}
       style={({ pressed }) => [
         styles.button,
         { backgroundColor: g.fill, borderColor: g.stroke },
         pressed && { opacity: opacity.pressed },
-        busy && { opacity: opacity.disabled },
+        off && { opacity: opacity.disabled },
         ringStyle,
       ]}
     >

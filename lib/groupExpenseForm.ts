@@ -104,6 +104,19 @@ const NOT_MONEY = 'Enter dollars and cents, like 12.50.';
 const TOO_LARGE = `Enter an amount up to ${formatCents(MAX_INPUT_CENTS)}.`;
 const NOT_ABOVE_ZERO = `Enter an amount above ${formatCents(0)}.`;
 
+/**
+ * Delete account MR-5 (criterion 44): the members the payer and share pickers offer, in member
+ * order. A deleted account is left out of a new expense; editing an expense keeps anyone already in
+ * it (its payer, or a share row), so their part stays editable and nothing is dropped on save.
+ */
+export function expenseMemberIds(
+  members: readonly { userId: string; deleted: boolean }[],
+  expense: Pick<StoredExpense, 'payerId' | 'shares'> | null,
+): string[] {
+  const inExpense = (id: string) => expense !== null && (expense.payerId === id || expense.shares.some((s) => s.userId === id));
+  return members.filter((m) => !m.deleted || inExpense(m.userId)).map((m) => m.userId);
+}
+
 export function emptyForm(memberIds: readonly string[], viewerId: string): ExpenseForm {
   return {
     title: '',

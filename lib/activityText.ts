@@ -502,6 +502,24 @@ function notReceivedSentence(c: Ctx): string | null {
   return `${payer} hasn't received ${whose} ${formatCents(cents)}`;
 }
 
+// Delete account (docs/specs/2026-12-01-delete-account.md C-X2; Amendment A1 Q3).
+
+/** C-X2: the same words whatever the actor's name (it's the tombstone, "Deleted account"). */
+export const ACCOUNT_DELETED_BILL_LINE = 'Someone deleted their account and left this bill';
+
+/**
+ * `paid_outside { user_id, payer_id, cents, method }`: the payer (the actor) recorded that the deleted
+ * account `user_id` paid them outside SplitIt. Read from the details, so it reads right with a null
+ * actor; an actor who isn't the payer is malformed.
+ */
+function paidOutsideSentence(c: Ctx): string | null {
+  const { user_id: userId, payer_id: payerId, cents, method } = c.d;
+  if (!isUuid(userId) || !isUuid(payerId) || userId === payerId) return null;
+  if (!isSettleCents(cents) || !isPaymentMethod(method)) return null;
+  if (c.actorId !== null && c.actorId !== payerId) return null;
+  return `${c.name(payerId)} marked ${targetName(c.name(userId))}'s ${formatCents(cents)} as paid outside SplitIt`;
+}
+
 // People and invites (spec docs/specs/2026-11-24-people-and-invites.md § D3). Details hold ids only.
 
 function membershipSentence(c: Ctx, verb: 'added' | 'removed'): string | null {
@@ -635,6 +653,10 @@ function sentenceFor(kind: string, c: Ctx): string | null {
       return movedToGroupSentence(c);
     case 'removed_from_group':
       return removedFromGroupSentence(c);
+    case 'account_deleted':
+      return ACCOUNT_DELETED_BILL_LINE;
+    case 'paid_outside':
+      return paidOutsideSentence(c);
     default:
       return null;
   }

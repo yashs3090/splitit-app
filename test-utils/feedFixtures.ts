@@ -245,10 +245,14 @@ export const ROLLUP_EVENTS = {
   assignedSam: F_CASES['F-b'].unmet,
   unassignedSam: F_CASES['F-m'].unmet,
   addedAna: F_CASES['F-a'].unmet,
+  // Delete account (C-X2): Sam's account was deleted; a roll-up line, never counted.
+  accountDeleted: billEvent('account_deleted', { actor_id: SAM, details: {} }),
 };
 
 /** F-r from me (C7): Ana records my payment to her. F-u's other kinds. F-v removed, my own bill. */
 export const MORE_EVENTS = {
+  // Delete account (C-X3): Ana's account was deleted; a roll-up line, never counted.
+  accountDeleted: groupEvent('account_deleted', { actor_id: ANA, details: {} }),
   recordedFromMe: groupEvent('payment_recorded', {
     actor_id: ANA,
     details: { payment_id: P_ME_TO_ANA, from: ME, to: ANA, cents: 3000, method: 'cash', source: 'manual' },

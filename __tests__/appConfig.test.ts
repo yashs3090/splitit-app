@@ -7,7 +7,7 @@ import appConfig from '../app.config';
 const fs = jest.requireActual<{ readFileSync(file: string, encoding: 'utf8'): string }>('fs');
 const appJson = (JSON.parse(fs.readFileSync(`${process.cwd()}/app.json`, 'utf8')) as { expo: ExpoConfig }).expo;
 
-const VARS = ['APPLE_TEAM_ID', 'ANDROID_CERT_SHA256', 'EXPO_PUBLIC_WEB_URL'] as const;
+const VARS = ['APPLE_TEAM_ID', 'ANDROID_CERT_SHA256', 'EXPO_PUBLIC_WEB_URL', 'APPLE_PERSONAL_TEAM'] as const;
 const saved: Partial<Record<(typeof VARS)[number], string | undefined>> = {};
 const FP = Array.from({ length: 32 }, () => '0F').join(':');
 
@@ -60,6 +60,29 @@ describe('app.config.ts', () => {
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/EXPO_PUBLIC_WEB_URL/));
     } finally {
       warn.mockRestore();
+    }
+  });
+
+  // Sign in with Apple opt-out (ADR 0028, review R1): on by default; APPLE_PERSONAL_TEAM=1 takes it out.
+  it('Sign in with Apple is on by default: app.json\'s usesAppleSignIn and plugin stay, no appleSignIn extra', () => {
+    const config = run({});
+    expect(config.ios?.usesAppleSignIn).toBe(true);
+    expect(config.plugins).toContain('expo-apple-authentication');
+    expect(config.extra?.appleSignIn).toBeUndefined();
+    // Any other value keeps it on.
+    expect(run({ APPLE_PERSONAL_TEAM: '0' })).toEqual(appJson);
+    expect(run({ APPLE_PERSONAL_TEAM: 'no' })).toEqual(appJson);
+  });
+
+  it('APPLE_PERSONAL_TEAM=1 removes usesAppleSignIn and the plugin, and sets extra.appleSignIn = false', () => {
+    for (const value of ['1', 'true', ' TRUE ']) {
+      const config = run({ APPLE_PERSONAL_TEAM: value });
+      expect(config.ios?.usesAppleSignIn).toBeUndefined();
+      expect(config.plugins).not.toContain('expo-apple-authentication');
+      expect(config.extra?.appleSignIn).toBe(false);
+      // Everything else is untouched.
+      expect(config.ios?.bundleIdentifier).toBe('com.yashs3090.splitit');
+      expect(config.plugins).toEqual((appJson.plugins ?? []).filter((p) => p !== 'expo-apple-authentication'));
     }
   });
 
@@ -116,6 +139,20 @@ describe('iOS entitlements after prebuild (no push entitlement)', () => {
     const ent = await entitlements({});
     expect(ent).not.toHaveProperty('aps-environment');
     // The check can see entitlements at all: introspection returned an object.
+    expect(typeof ent).toBe('object');
+  }, 60000);
+
+  // Sign in with Apple (ADR 0028): app.json's ios.usesAppleSignIn and the expo-apple-authentication
+  // plugin add this entitlement on every build. A free Personal Team can't sign it (docs/setup/sign-in-with-apple.md).
+  it('has the Sign in with Apple entitlement on the plain app.json path', async () => {
+    const ent = await entitlements({});
+    expect(ent['com.apple.developer.applesignin']).toEqual(['Default']);
+  }, 60000);
+
+  it('APPLE_PERSONAL_TEAM=1: no Sign in with Apple entitlement (and still no push entitlement)', async () => {
+    const ent = await entitlements({ APPLE_PERSONAL_TEAM: '1' });
+    expect(ent).not.toHaveProperty('com.apple.developer.applesignin');
+    expect(ent).not.toHaveProperty('aps-environment');
     expect(typeof ent).toBe('object');
   }, 60000);
 

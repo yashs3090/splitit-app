@@ -332,8 +332,12 @@ select results_eq(
 delete from public.bill_payments where bill_id = current_setting('test.x_id')::uuid;
 
 -- ---------------------------------------------------------------------------
--- Criterion 4: the payer's account is deleted
+-- Criterion 4: the payer's participant row is deleted (bill_participants_reset_payer)
 -- ---------------------------------------------------------------------------
+-- Until delete account T4 these cases deleted the accounts. Account deletion now keeps every
+-- participant row (a tombstone profile; a deleted payer stays the payer, MR-2), so the reset
+-- trigger is driven by deleting the participant row directly as postgres, and the host case
+-- asserts the new contract instead.
 -- Payer B; D paid B 900 and B paid A 900 (set as superuser).
 update public.bills set payer_id = 'e2000000-0000-0000-0000-000000000002'
 where id = current_setting('test.x_id')::uuid;
@@ -342,8 +346,9 @@ values (current_setting('test.x_id')::uuid, 'e4000000-0000-0000-0000-00000000000
        (current_setting('test.x_id')::uuid, 'e2000000-0000-0000-0000-000000000002', 'e1000000-0000-0000-0000-000000000001', 900, 'other', 'e2000000-0000-0000-0000-000000000002');
 
 select lives_ok(
-  $$ delete from auth.users where id = 'e2000000-0000-0000-0000-000000000002' $$,
-  'c4: deleting the payer B''s account succeeds');
+  $$ delete from public.bill_participants where bill_id = current_setting('test.x_id')::uuid
+       and user_id = 'e2000000-0000-0000-0000-000000000002' $$,
+  'c4: deleting the payer B''s participant row succeeds');
 select ok(
   exists (select 1 from public.bills where id = current_setting('test.x_id')::uuid)
   and (select payer_id = host_id from public.bills where id = current_setting('test.x_id')::uuid),
@@ -367,8 +372,9 @@ set constraints public.bills_payer_participant_fkey deferred;
 
 -- A non-payer's deletion doesn't touch the payer and logs nothing.
 select lives_ok(
-  $$ delete from auth.users where id = 'e4000000-0000-0000-0000-000000000004' $$,
-  'c4: deleting a non-payer participant (D) succeeds');
+  $$ delete from public.bill_participants where bill_id = current_setting('test.x_id')::uuid
+       and user_id = 'e4000000-0000-0000-0000-000000000004' $$,
+  'c4: deleting a non-payer participant row (D) succeeds');
 select ok(
   (select payer_id = 'e1000000-0000-0000-0000-000000000001'::uuid from public.bills
    where id = current_setting('test.x_id')::uuid)
@@ -376,16 +382,23 @@ select ok(
        where bill_id = current_setting('test.x_id')::uuid and kind = 'payers_changed' and actor_id is null),
   'c4: D''s deletion changes no payer and logs no payers_changed');
 
--- The host is deleted while someone else is the payer: the whole bill cascades.
+-- The host's account is deleted while someone else is the payer. Delete account (contract T): the
+-- bill stays, still hosted by E's tombstone, payer F, participant rows unchanged.
 update public.bills set payer_id = 'e6000000-0000-0000-0000-000000000006'
 where id = current_setting('test.z_id')::uuid;
+select set_config('test.z_parts', (select string_agg(user_id::text, ',' order by user_id)
+  from public.bill_participants where bill_id = current_setting('test.z_id')::uuid), true);
 select lives_ok(
   $$ delete from auth.users where id = 'e5000000-0000-0000-0000-000000000005' $$,
   'c4: deleting the host E of bill Z (payer F) succeeds');
 select ok(
-  not exists (select 1 from public.bills where id = current_setting('test.z_id')::uuid)
-  and not exists (select 1 from public.bill_participants where bill_id = current_setting('test.z_id')::uuid),
-  'c4: bill Z and its participant rows are gone');
+  (select host_id = 'e5000000-0000-0000-0000-000000000005'::uuid
+          and payer_id = 'e6000000-0000-0000-0000-000000000006'::uuid
+   from public.bills where id = current_setting('test.z_id')::uuid)
+  and (select string_agg(user_id::text, ',' order by user_id)
+       from public.bill_participants where bill_id = current_setting('test.z_id')::uuid)
+      = current_setting('test.z_parts'),
+  'c4: bill Z stays with host E (tombstone), payer F and the same participant rows');
 select lives_ok(
   $$ set constraints public.bills_payer_participant_fkey immediate $$,
   'c4: invariant P holds after the host deletion');

@@ -87,6 +87,8 @@ export type SnapshotOptions = {
   members?: readonly string[];
   /** The viewer's "Hide for me". Default false. */
   hidden?: boolean;
+  /** Delete account T6: members whose account was deleted (named "Deleted account", no Venmo). Default none. */
+  deleted?: readonly string[];
 };
 
 /** A valid money_fingerprint (32 lowercase hex). The app never computes one; it only sends it back. */
@@ -112,12 +114,17 @@ export function snapshotOf(input: GroupBalanceInput, opts: SnapshotOptions = {})
   return {
     group: { id: GROUP_ID, name: opts.groupName ?? GROUP_NAME, joinCode: '0123456789abcdef0123', createdBy: ANA, createdAt: at(0) },
     me: { hidden: opts.hidden ?? false, notPartBillIds: [...(opts.notPartBillIds ?? [])] },
-    members: (opts.members ?? MEMBERS).map((userId, i) => ({
-      userId,
-      displayName: NAMES[userId] ?? null,
-      venmoUsername: venmo[userId] ?? null,
-      joinedAt: at(i),
-    })),
+    members: (opts.members ?? MEMBERS).map((userId, i) => {
+      const deleted = opts.deleted?.includes(userId) ?? false;
+      return {
+        userId,
+        // A tombstone's stored name and cleared Venmo (contract T).
+        displayName: deleted ? 'Deleted account' : (NAMES[userId] ?? null),
+        venmoUsername: deleted ? null : (venmo[userId] ?? null),
+        joinedAt: at(i),
+        deleted,
+      };
+    }),
     bills: input.bills.map(snapshotBill),
     expenses: input.expenses.map((e) => ({
       id: e.id,

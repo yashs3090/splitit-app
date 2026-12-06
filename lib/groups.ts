@@ -606,7 +606,11 @@ export async function assignItem(
 // ---------------------------------------------------------------------------
 
 export type SnapshotGroup = { id: string; name: string; joinCode: string; createdBy: string | null; createdAt: string };
-export type SnapshotMember = { userId: string; displayName: string | null; venmoUsername: string | null; joinedAt: string };
+/**
+ * `deleted`: the member's account was deleted (delete account T3/T6, group_snapshot's
+ * `'deleted', p.deleted_at is not null`). They stay a member; their name reads "Deleted account".
+ */
+export type SnapshotMember = { userId: string; displayName: string | null; venmoUsername: string | null; joinedAt: string; deleted: boolean };
 /** `name` is null unless nobody has claimed the row (A1.7; for naming waiting rows, S9). */
 export type SnapshotRow = { id: string; totalCents: number; kind: RowKind; name: string | null; claims: Record<string, number> };
 export type SnapshotBill = {
@@ -700,6 +704,8 @@ function parseMember(v: unknown): SnapshotMember {
     displayName: check(isStringOrNull(v.display_name), v.display_name as string | null),
     venmoUsername: check(isVenmoUsernameOrNull(v.venmo_username), v.venmo_username as string | null),
     joinedAt: check(isTimestamp(v.joined_at), v.joined_at as string),
+    // Required (criterion 41): a database without 20261130212724 fails closed.
+    deleted: check(isBoolean(v.deleted), v.deleted as boolean),
   };
 }
 

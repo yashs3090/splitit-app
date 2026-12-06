@@ -383,11 +383,13 @@ const flag = (over: Record<string, unknown> = {}) => ({ from_user: PAT, to_user:
 const PAYMENTS = [payment()];
 /** PAYMENTS parsed (BillPayment). */
 const PARSED_PAYMENT = { id: PAY_1, fromId: PAT, toId: HOST, cents: 1510, method: 'venmo', planKey: null, at: MARKED_AT };
-const HOST_MEMBER = { userId: HOST, displayName: 'Hana', venmoUsername: 'hana-1', mark: null, notReceived: null };
+// Delete account T6: every parsed participant carries `deleted` (the fakes fill deleted_at: null).
+const HOST_MEMBER = { userId: HOST, displayName: 'Hana', venmoUsername: 'hana-1', deleted: false, mark: null, notReceived: null };
 const PAT_MEMBER = {
   userId: PAT,
   displayName: null,
   venmoUsername: null,
+  deleted: false,
   // toUserId is the bill's payer_id (BILL_ROW: HOST) at parse time (§11).
   mark: { cents: 1510, at: MARKED_AT, method: 'venmo', toUserId: HOST },
   notReceived: null,
@@ -525,7 +527,7 @@ describe('fetchBill', () => {
     const selects = supabase.__queries.flatMap((q) => q.calls.filter((c) => c.method === 'select').map((c) => c.args[0]));
     expect(selects.join(' ')).not.toMatch(/email|\*/);
     const participantsSelect = queryFor('bill_participants').calls.find((c) => c.method === 'select')!.args[0];
-    expect(participantsSelect).toContain('profiles!bill_participants_user_id_fkey(display_name, venmo_username)');
+    expect(participantsSelect).toContain('profiles!bill_participants_user_id_fkey(display_name, venmo_username, deleted_at)');
   });
 
   it('orders rows by group_position, unit_index even if the server returns them shuffled', async () => {
@@ -537,7 +539,7 @@ describe('fetchBill', () => {
   it('treats a missing profile (not visible) as a null display name', async () => {
     seedBill({ bill_participants: [{ ...PARTICIPANTS[0], profile: null }], bill_payments: [] });
     const res = await fetchBill(BILL);
-    expect(res.ok && res.participants).toEqual([{ userId: HOST, displayName: null, venmoUsername: null, mark: null, notReceived: null }]);
+    expect(res.ok && res.participants).toEqual([{ userId: HOST, displayName: null, venmoUsername: null, deleted: false, mark: null, notReceived: null }]);
   });
 
   it.each(['not-a-uuid', '', '../bills', `${BILL}x`])(
@@ -682,7 +684,7 @@ describe('fetchBill: payment methods and not-received flags (criterion 23, on th
     seedBill();
     await fetchBill(BILL);
     const select = (t: string) => queryFor(t).calls.find((c) => c.method === 'select')!.args;
-    expect(select('bill_participants')[0]).toBe('user_id, joined_at, profile:profiles!bill_participants_user_id_fkey(display_name, venmo_username)');
+    expect(select('bill_participants')[0]).toBe('user_id, joined_at, profile:profiles!bill_participants_user_id_fkey(display_name, venmo_username, deleted_at)');
     expect(select('bill_payers')).toEqual(['user_id, paid_cents', { count: 'exact' }]);
     expect(select('bill_payments')).toEqual(['id, from_user, to_user, cents, method, plan_key, recorded_at', { count: 'exact' }]);
     expect(select('bill_payment_flags')).toEqual(['from_user, to_user, cents, method', { count: 'exact' }]);

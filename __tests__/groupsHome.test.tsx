@@ -51,7 +51,7 @@ function toRaw(s: GroupSnapshot): unknown {
   return {
     group: { id: s.group.id, name: s.group.name, join_code: s.group.joinCode, created_by: s.group.createdBy, created_at: s.group.createdAt },
     me: { hidden: s.me.hidden, not_part_bill_ids: s.me.notPartBillIds },
-    members: s.members.map((m) => ({ user_id: m.userId, display_name: m.displayName, venmo_username: m.venmoUsername, joined_at: m.joinedAt })),
+    members: s.members.map((m) => ({ user_id: m.userId, display_name: m.displayName, venmo_username: m.venmoUsername, joined_at: m.joinedAt, deleted: m.deleted })),
     bills: s.bills.map((b) => ({
       id: b.id,
       host_id: b.hostId,

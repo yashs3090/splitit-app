@@ -33,11 +33,16 @@ function ResumeAfterSignIn() {
   // Screens a signed-in user shouldn't stay on: sign-in, and the native OAuth callback.
   const onAuthScreen = segments[0] === '(auth)' || (segments[0] === 'auth' && segments[1] === 'callback');
   const previous = useRef<AuthPhase>('loading');
+  // Keyed on the user id, not the session object: a token refresh or USER_UPDATED (Apple's
+  // first-sign-in name write, ADR 0028) hands over a new session for the same user, and re-running
+  // here while still on the sign-in screen could find the invite already taken and replace the
+  // invite route with Home (review R4).
+  const userId = session?.user.id ?? null;
 
   useEffect(() => {
     if (loading) return;
     const was = previous.current;
-    const now: AuthPhase = session ? 'signed-in' : 'signed-out';
+    const now: AuthPhase = userId !== null ? 'signed-in' : 'signed-out';
     previous.current = now;
     if (now !== 'signed-in') {
       // Started signed out: a cold-start notification response must wait for a sign-in, which navigates.
@@ -67,7 +72,7 @@ function ResumeAfterSignIn() {
         settleResume(kind);
       }
     })();
-  }, [session, loading, onAuthScreen, router]);
+  }, [userId, loading, onAuthScreen, router]);
 
   return null;
 }

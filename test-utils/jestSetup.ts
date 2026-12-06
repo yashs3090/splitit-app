@@ -79,3 +79,30 @@ jest.mock('expo-status-bar', () => ({
 jest.mock('@/lib/useUsernameStatus', () =>
   jest.requireActual<typeof import('@/test-utils/username')>('@/test-utils/username').lockedUsernameStatus(),
 );
+
+// lib/useDisplayNameStatus (Sign in with Apple, ADR 0028): app/(app)/_layout.tsx shows the "What
+// should friends call you?" step while the profile has no display name, and that read is a profiles
+// query. Every suite runs as a named user, so the step never shows and the read never joins a query
+// log. The step's tests (__tests__/chooseDisplayName.test.tsx, lib/useDisplayNameStatus.test.ts) call
+// jest.unmock('@/lib/useDisplayNameStatus') to get the real hook.
+jest.mock('@/lib/useDisplayNameStatus', () =>
+  jest.requireActual<typeof import('@/test-utils/displayName')>('@/test-utils/displayName').namedDisplayNameStatus(),
+);
+
+// expo-apple-authentication (Sign in with Apple, ADR 0028): the sign-in screen imports it on every
+// platform. Without the native module the real package already answers isAvailableAsync() with false;
+// this stand-in keeps that safe answer (no Apple button, the screen as before) and fails loudly for
+// anything a test didn't mean to reach: signInAsync rejects, and the button renders nothing. Tests of
+// the Apple flow (__tests__/signInWithApple.test.tsx) mock the module themselves. The enums are the
+// package's real values.
+jest.mock('expo-apple-authentication', () => {
+  const types = jest.requireActual<typeof import('expo-apple-authentication')>('expo-apple-authentication');
+  return {
+    AppleAuthenticationScope: types.AppleAuthenticationScope,
+    AppleAuthenticationButtonType: types.AppleAuthenticationButtonType,
+    AppleAuthenticationButtonStyle: types.AppleAuthenticationButtonStyle,
+    isAvailableAsync: jest.fn(async () => false),
+    signInAsync: jest.fn(() => Promise.reject(new Error('expo-apple-authentication not mocked in this test'))),
+    AppleAuthenticationButton: jest.fn(() => null),
+  };
+});

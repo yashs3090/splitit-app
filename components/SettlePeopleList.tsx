@@ -34,6 +34,7 @@ import { space, TOUCH_TARGET, type, useTheme, type Palette } from '@/lib/theme';
 export type RowLink = Extract<SettleRowRequest, { kind: 'link' }>;
 type RecordAction = Extract<SettleAction, { kind: 'mark_difference' }>;
 export type NotReceivedAction = Extract<SettleAction, { kind: 'not_received' }>;
+export type PaidOutsideAction = Extract<SettleAction, { kind: 'mark_paid_outside' }>;
 
 /**
  * Status column width while any row shows a difference status ("You owe $1.10 back"), so every
@@ -47,7 +48,7 @@ type Props = {
    * The row whose Undo, "I paid it back" or Not received is in flight, until the refetch after it
    * has finished. `payerId`: the pair's payer (the row's group); absent matches any group.
    */
-  busy: { userId: string; payerId?: string; kind: 'unmark' | 'difference' | 'not_received' } | null;
+  busy: { userId: string; payerId?: string; kind: 'unmark' | 'difference' | 'not_received' | 'paid_outside' } | null;
   error: string | null;
   /** One muted line under the rows (the payer's web line, R3 / SE-UX-11), or null. */
   footnote: string | null;
@@ -61,6 +62,8 @@ type Props = {
   onRecord: (action: RecordAction) => void;
   /** The payer confirmed Not received on a row. */
   onNotReceived: (action: NotReceivedAction) => void;
+  /** A1 Q3: the payer confirmed "Mark as paid outside SplitIt" on a deleted account's row. */
+  onPaidOutside: (action: PaidOutsideAction) => void;
 };
 
 /**
@@ -70,6 +73,8 @@ type Props = {
  */
 type Confirming =
   | { key: string; userId: string; kind: 'undo' }
+  // A1 Q3: open for the amount it was opened with; a new amount or token closes it.
+  | { key: string; userId: string; kind: 'paid_outside'; cents: number; expectedNet: number }
   | { key: string; userId: string; kind: 'not_received'; expectedAt: string; expectedCents: number };
 
 type Group = { recipientId: string | null; label: string | null; rows: SettleRowModel[] };
@@ -78,7 +83,7 @@ function toneColor(c: Palette, tone: 'success' | 'muted' | 'warning'): string {
   return tone === 'success' ? c.success : tone === 'warning' ? c.warning : c.textMuted;
 }
 
-export function SettlePeopleList({ model, busy, error, footnote, announcement, onUndo, onOpenLink, onRecord, onNotReceived }: Props) {
+export function SettlePeopleList({ model, busy, error, footnote, announcement, onUndo, onOpenLink, onRecord, onNotReceived, onPaidOutside }: Props) {
   const { colors } = useTheme();
   const [confirming, setConfirming] = useState<Confirming | null>(null);
   // A confirm only stays open while its row still offers that control (a live refetch may have removed it).
@@ -88,14 +93,19 @@ export function SettlePeopleList({ model, busy, error, footnote, announcement, o
     keyed.some(({ key, row: r }) => {
       if (key !== c.key) return false;
       if (c.kind === 'undo') return r.undo !== null;
+      if (c.kind === 'paid_outside') {
+        const a = r.paidOutside?.action;
+        return a !== undefined && a.cents === c.cents && a.expectedNet === c.expectedNet;
+      }
       const now = r.notReceived?.action;
       return now !== undefined && now.expectedAt === c.expectedAt && now.expectedCents === c.expectedCents;
     });
   const open = confirming !== null && stillOffered(confirming) ? confirming : null;
   const undoOpen = open?.kind === 'undo' ? open.key : null;
   const notReceivedOpen = open?.kind === 'not_received' ? open.key : null;
+  const paidOutsideOpen = open?.kind === 'paid_outside' ? open.key : null;
   /** This row's control is the one in flight (the same person and, when known, the same pair). */
-  const busyHere = (row: SettleRowModel, recipientId: string | null, kind: 'unmark' | 'difference' | 'not_received') =>
+  const busyHere = (row: SettleRowModel, recipientId: string | null, kind: 'unmark' | 'difference' | 'not_received' | 'paid_outside') =>
     busy?.kind === kind && busy.userId === row.userId && (busy.payerId === undefined || recipientId === null || busy.payerId === recipientId);
 
   return (
@@ -158,6 +168,46 @@ export function SettlePeopleList({ model, busy, error, footnote, announcement, o
                       <Button
                         label={row.notReceived.cancelLabel}
                         accessibilityLabel={row.notReceived.cancelA11yLabel}
+                        variant="ghost"
+                        style={styles.confirmButton}
+                        onPress={() => setConfirming(null)}
+                      />
+                    </View>
+                  </Banner>
+                ) : null}
+                {row.paidOutside !== undefined && paidOutsideOpen !== key ? (
+                  // A1 Q3: a quiet link on its own line, flush right; it asks first (Not received's pattern).
+                  <TextLink
+                    label={row.paidOutside.label}
+                    accessibilityLabel={row.paidOutside.a11yLabel}
+                    accessibilityHint={row.paidOutside.a11yHint}
+                    disabled={busy !== null}
+                    loading={busyHere(row, group.recipientId, 'paid_outside')}
+                    onPress={() => {
+                      const a = row.paidOutside?.action;
+                      if (a) setConfirming({ key, userId: row.userId, kind: 'paid_outside', cents: a.cents, expectedNet: a.expectedNet });
+                    }}
+                    style={styles.endLink}
+                  />
+                ) : null}
+                {row.paidOutside !== undefined && paidOutsideOpen === key ? (
+                  <Banner tone="warning">
+                    <BannerText>{row.paidOutside.confirmText}</BannerText>
+                    <View style={styles.buttons}>
+                      <Button
+                        label={row.paidOutside.confirmLabel}
+                        variant="danger"
+                        accessibilityLabel={`${row.paidOutside.confirmLabel}: ${row.paidOutside.a11yLabel}`}
+                        style={styles.confirmButton}
+                        onPress={() => {
+                          const action = row.paidOutside?.action;
+                          setConfirming(null);
+                          if (action) onPaidOutside(action);
+                        }}
+                      />
+                      <Button
+                        label={row.paidOutside.cancelLabel}
+                        accessibilityLabel={`${row.paidOutside.cancelLabel}: don't mark it`}
                         variant="ghost"
                         style={styles.confirmButton}
                         onPress={() => setConfirming(null)}

@@ -123,6 +123,9 @@ function billAdded(actor: string, d: Obj): string | null {
   return `${head}. ${d.converted} 'I paid' marks became group payments`;
 }
 
+/** Delete account C-X3: the same words whatever the actor's name (it's the tombstone, "Deleted account"). */
+export const ACCOUNT_DELETED_GROUP_LINE = 'Someone deleted their account and left the group';
+
 /** One sentence for a group event, or null to skip it. `ctx` adds titles and undone payments when known. */
 export function describeGroupEvent(e: GroupEvent, nameOf: NameOf, ctx: GroupEventContext = {}): string | null {
   const d = e.details;
@@ -157,6 +160,8 @@ export function describeGroupEvent(e: GroupEvent, nameOf: NameOf, ctx: GroupEven
       return billAdded(actor, d);
     case 'bill_removed':
       return isUuid(d.bill_id) ? `${actor} took a receipt out of the group` : null;
+    case 'account_deleted':
+      return ACCOUNT_DELETED_GROUP_LINE;
     default:
       return null;
   }

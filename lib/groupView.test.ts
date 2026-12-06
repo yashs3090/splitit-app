@@ -285,7 +285,7 @@ describe('canLeaveGroup (C-G10 mirror, N3)', () => {
   const NEW = 'eeeeeeee-0000-4000-8000-000000000005';
   const withNewcomer = (s: GroupSnapshot): GroupSnapshot => ({
     ...s,
-    members: [...s.members, { userId: NEW, displayName: 'Eve', venmoUsername: null, joinedAt: s.members[0]?.joinedAt ?? '' }],
+    members: [...s.members, { userId: NEW, displayName: 'Eve', venmoUsername: null, joinedAt: s.members[0]?.joinedAt ?? '', deleted: false }],
     bills: s.bills.map((b) => ({ ...b, participantIds: [...b.participantIds, NEW] })),
   });
   it('false for anyone with history; true for a member with none', () => {

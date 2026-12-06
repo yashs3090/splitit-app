@@ -338,14 +338,19 @@ max_frequency = "5s"
 # Use an external OAuth provider. The full list of providers are: `apple`, `azure`, `bitbucket`,
 # `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
 # `twitter`, `x`, `slack_oidc`, `spotify`, `workos`, `zoom`.
-# SplitIt: Google is the only sign-in method (spec Amendment A1). Apple stays disabled until
-# before App Store submission (required on iOS when Google sign-in is offered).
-# Setup guide: docs/setup/google-oauth.md
-# Credentials come from supabase/.env (gitignored; the CLI loads it automatically); see
+# SplitIt: Google everywhere, plus Sign in with Apple in the iOS app (ADR 0028; App Store
+# guideline 4.8). Apple is native only: the iPhone gets an identity token from Apple and the app
+# calls signInWithIdToken, so Auth checks the token's audience against client_id and needs no
+# secret (the secret is only for Apple's web/OAuth redirect flow, which we don't use).
+# client_id is the iOS bundle id, written here as is: it isn't a secret, and with it set the local
+# stack starts without anything in supabase/.env (the CLI refuses to start when an enabled
+# provider's client_id is empty). A comma-separated list is allowed if a web Services ID is ever added.
+# Setup guides: docs/setup/sign-in-with-apple.md, docs/setup/google-oauth.md
+# Secrets come from supabase/.env (gitignored; the CLI loads it automatically); see
 # supabase/.env.example.
 [auth.external.apple]
-enabled = false
-client_id = "env(SUPABASE_AUTH_EXTERNAL_APPLE_CLIENT_ID)"
+enabled = true
+client_id = "com.yashs3090.splitit"
 # DO NOT commit your OAuth provider secret to git. Use environment variable substitution instead:
 secret = "env(SUPABASE_AUTH_EXTERNAL_APPLE_SECRET)"
 # Overrides the default auth callback URL derived from auth.external_url.

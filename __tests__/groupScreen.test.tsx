@@ -56,7 +56,7 @@ const done: GroupResult = { ok: true };
 
 /** W1 with Eve, who joined last and is in nothing yet (so she may leave). */
 function withEve(s: GroupSnapshot): GroupSnapshot {
-  return { ...s, members: [...s.members, { userId: EVE, displayName: 'Eve', venmoUsername: null, joinedAt: '2026-11-20T13:00:00.000Z' }] };
+  return { ...s, members: [...s.members, { userId: EVE, displayName: 'Eve', venmoUsername: null, joinedAt: '2026-11-20T13:00:00.000Z', deleted: false }] };
 }
 
 /** What every fetch returns; a test swaps it (a value, a rejection, or a pending promise). */

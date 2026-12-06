@@ -59,6 +59,7 @@ import {
 import {
   canSavePayers,
   initialPaidFields,
+  payerPickerIds,
   PAYERS_FORM_COPY,
   PAYERS_REQUEST_TIMEOUT_MS,
   payersFormStatus,
@@ -181,7 +182,6 @@ function PayersForm({
   const insets = useSafeAreaInsets();
   const nameOf = useMemo(() => makeNameOf(data.participants, myId), [data.participants, myId]);
   const totalCents = data.bill.total_cents;
-  const participantIds = useMemo(() => data.participants.map((p) => p.userId), [data.participants]);
   const state: PayersState = useMemo(
     () =>
       payersState({
@@ -191,6 +191,12 @@ function PayersForm({
       }),
     [data.bill.payer_id, data.payers, totalCents],
   );
+  // Account deletion MR-5: a removed account isn't offered, unless they're a payer now.
+  const people = useMemo(() => {
+    const ids = new Set(payerPickerIds(data.participants, state));
+    return data.participants.filter((p) => ids.has(p.userId));
+  }, [data.participants, state]);
+  const participantIds = useMemo(() => people.map((p) => p.userId), [people]);
 
   const [unit, setUnit] = useState<PaidUnit>('amount');
   const [fields, setFields] = useState<PaidField[]>(() => initialPaidFields(state, participantIds));
@@ -435,10 +441,11 @@ function PayersForm({
             />
 
             <Card>
-              {data.participants.length < 2 ? (
+              {/* Review R7: the people offered (deleted accounts that aren't payers left out), not everyone on the bill. */}
+              {people.length < 2 ? (
                 <Text style={[type.caption, { color: colors.textMuted }]}>{PAYERS_FORM_COPY.alone}</Text>
               ) : null}
-              {data.participants.map((p, i) => {
+              {people.map((p, i) => {
                 const name = nameOf(p.userId);
                 const field = fields.find((f) => f.userId === p.userId);
                 const row = status.rows[i];

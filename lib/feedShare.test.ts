@@ -28,7 +28,7 @@ const row = (id: string, name: string, cents: number, kind: 'item' | 'discount' 
   split_set_by: null,
   split_set_at: null,
 });
-const member = (userId: string, displayName: string) => ({ userId, displayName, venmoUsername: null, mark: null, notReceived: null });
+const member = (userId: string, displayName: string) => ({ userId, displayName, venmoUsername: null, deleted: false, mark: null, notReceived: null });
 
 /**
  * Maya's bill: Tacos $10.00 (me), Fries $10.00 (Sam), Soda $4.00 (Sam unless `sodaUnclaimed`);

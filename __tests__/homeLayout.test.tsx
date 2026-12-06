@@ -21,6 +21,7 @@ import {
 
 import { Button } from '@/components/ui/Button';
 import { DISCLOSURE_ROW_MARGIN, DisclosureRow } from '@/components/ui/DisclosureRow';
+import * as homeSections from '@/lib/homeSections';
 import { FIRST_SETTLE_WAIT_MS } from '@/lib/homeSections';
 import * as scanSession from '@/lib/scanSession';
 import { supabase as realSupabase } from '@/lib/supabase';
@@ -491,6 +492,16 @@ describe.each(['ios', 'web'] as const)('Home rows, sections and counts (%s)', (o
     expect(screen.getByText('$44.80')).toBeTruthy();
     expect(screen.getByText('Total')).toBeTruthy();
     expect(styleOf('$44.80').fontVariant).toEqual(['tabular-nums']);
+  });
+
+  it('delete account criterion 33: each row\'s plan comes from billSettlePlanOf, the builder the open-items check also calls', async () => {
+    const spy = jest.spyOn(homeSections, 'billSettlePlanOf');
+    server.rows = [settleRow(Z)];
+    renderRouter(ROUTES, { initialUrl: '/' });
+    expect(await screen.findByLabelText(Z_OWES)).toBeTruthy();
+    const ids = spy.mock.calls.map(([data]) => data.bill.id);
+    expect(ids).toContain(Z);
+    spy.mockRestore();
   });
 
   it('38: on a ready plan B\'s share shows with "Your share"; on an early plan the total with "Total"', async () => {

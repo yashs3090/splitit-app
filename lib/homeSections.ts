@@ -12,14 +12,29 @@
 // Balances come from settle's balanceFor on every plan (on single-payer plans it equals the earlier
 // role/mark rule: lib/settle.regression.test.ts), so a 'routes' plan (several payers, or money moved
 // between other people) groups by the same rule as a one-payer bill.
-import type { BillSummary } from './bills';
-import { formatShortDate, type NameOf } from './billView';
+import type { BillData, BillSummary } from './bills';
+import { formatShortDate, splitInputFor, type NameOf } from './billView';
 import { billMarker, billMarkerView, type HomeMarker, type MarkerTone, type MarkerView } from './homeMarkers';
 import { formatCents } from './money';
-import { balanceFor, type BillSettlePlan, type SettleEarlyEntry, type SettleEntry } from './settle';
+import { balanceFor, ledgerSettlePlan, type BillSettlePlan, type SettleEarlyEntry, type SettleEntry } from './settle';
 
 /** A bill's settle facts as Home holds them (the plan from ledgerSettlePlan, and the names). */
 export type HomeSettleFacts = { plan: BillSettlePlan; nameOf: NameOf };
+
+/**
+ * One bill's settle plan, built the one way Home builds it (who-paid A1.4): its payments ledger
+ * (payer_id, the bill_payers rows, every bill_payments entry and flag), with early settling allowed
+ * (SE-1, as the Settle screen). Home's settle facts and the delete-account open-items check
+ * (lib/accountDeletion.ts, contract O of docs/specs/2026-12-01-delete-account.md) both call this, so
+ * the two can't disagree about what someone owes. Throws whatever ledgerSettlePlan throws.
+ */
+export function billSettlePlanOf(data: BillData): BillSettlePlan {
+  return ledgerSettlePlan(
+    splitInputFor(data, data.claims),
+    { payerId: data.bill.payer_id, payers: data.payers, payments: data.payments, flags: data.flags },
+    { allowEarly: true },
+  ).plan;
+}
 
 /** GV D2: where a row goes. 'hidden' rows aren't drawn, only counted. */
 export type HomeGroup = 'waiting' | 'owed' | 'settled' | 'hidden';

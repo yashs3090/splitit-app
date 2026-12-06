@@ -244,14 +244,16 @@ select is(pg_temp.s('cy') -> 'bills', pg_temp.s('ana') -> 'bills', 'a hidden gro
 select is(pg_temp.col(pg_temp.s('ana') -> 'members', 'user_id'),
   array[pg_temp.u('01'), pg_temp.u('03'), pg_temp.u('02')]::text[],
   'members ordered by joined_at, user_id (Lee, who left, is absent)');
-select ok(pg_temp.all_keys(pg_temp.s('ana') -> 'members', array['user_id','display_name','venmo_username','joined_at']),
-  'each member has exactly user_id, display_name, venmo_username, joined_at');
+-- Delete account T3 (20261130212724) added "deleted" to each member.
+select ok(pg_temp.all_keys(pg_temp.s('ana') -> 'members', array['user_id','display_name','venmo_username','joined_at','deleted']),
+  'each member has exactly user_id, display_name, venmo_username, joined_at, deleted');
 select is(
   (select e from jsonb_array_elements(pg_temp.s('ana') -> 'members') as e where e ->> 'user_id' = pg_temp.u('02')::text)
     - 'joined_at',
   jsonb_build_object('user_id', pg_temp.u('02'), 'display_name',
-    (select display_name from public.profiles where id = pg_temp.u('02')), 'venmo_username', 'ben-venmo'),
-  'a member''s display_name and venmo_username come from profiles');
+    (select display_name from public.profiles where id = pg_temp.u('02')), 'venmo_username', 'ben-venmo',
+    'deleted', false),
+  'a member''s display_name and venmo_username come from profiles (deleted false for a live account)');
 
 select is(pg_temp.col(pg_temp.s('ana') -> 'bills', 'id'),
   array[pg_temp.bid('b2'), pg_temp.bid('b1')]::text[],

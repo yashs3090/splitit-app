@@ -225,6 +225,11 @@ describe('C26: a roll-up item alone', () => {
     expect(text(group('member_joined', { category: 'rollup' }))).toBe('Sam joined');
     expect(glyph(r('joined'))).toBe('users-round');
   });
+  it('account_deleted reads C-X2 / C-X3 whatever the actor (delete account, criterion 43)', () => {
+    expect(text(r('account_deleted'))).toBe('Someone deleted their account and left this bill');
+    expect(text(group('account_deleted', { category: 'rollup' }))).toBe('Someone deleted their account and left the group');
+    expect(glyph(r('account_deleted'))).toBe('users-round');
+  });
   it("split_changed with ids only falls back to C14's wording without a clause", () => {
     expect(text(r('split_changed', { itemName: 'Tacos', shareCents: 999 }))).toBe('Sam changed the split on Tacos');
     expect(glyph(r('split_changed', { itemName: 'Tacos' }))).toBe('users-round');

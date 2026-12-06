@@ -13,7 +13,7 @@ import { Platform } from 'react-native';
 
 import { BILL_ERROR_COPY } from '@/lib/bills';
 import { takeOwnPayerChange } from '@/lib/ownPayerChange';
-import { PAYERS_REQUEST_TIMEOUT_MS, PERCENT_ERROR_ROUNDS_TO_ZERO } from '@/lib/payersForm';
+import { PAYERS_FORM_COPY, PAYERS_REQUEST_TIMEOUT_MS, PERCENT_ERROR_ROUNDS_TO_ZERO } from '@/lib/payersForm';
 import { PAY_REPEAT_MS } from '@/lib/useVenmoSend';
 import { supabase as realSupabase } from '@/lib/supabase';
 import { fakeSession, type FakeDbError, type FakeResult, type FakeSupabase } from '@/test-utils/fakes';
@@ -299,6 +299,30 @@ describe('on web (A-50 a, b, c, f; iOS in settle.test.tsx)', () => {
 
 describe.each(['ios', 'web'] as const)('on %s', (os) => {
   beforeEach(() => jest.replaceProperty(Platform, 'OS', os));
+
+  it('review R7: with everyone else a deleted account, the page says "Others show up here once they join."', async () => {
+    await openPage();
+    // Positive control: three live people, no alone line.
+    expect(field('Sam')).toBeTruthy();
+    expect(screen.queryByText(PAYERS_FORM_COPY.alone)).toBeNull();
+    screen.unmount();
+    supabase.__setTable('bill_participants', () => ({
+      data: [
+        [A, 'Hana', 'hana-1', null],
+        [B, 'Deleted account', null, '2026-12-01T10:00:00Z'],
+        [D, 'Deleted account', null, '2026-12-01T10:00:00Z'],
+      ].map(([id, name, venmo, deletedAt], i) => ({
+        user_id: id,
+        joined_at: `2026-11-24T19:0${i}:00Z`,
+        profile: { display_name: name, venmo_username: venmo, deleted_at: deletedAt },
+      })),
+      error: null,
+    }));
+    await openPage();
+    expect(field('You')).toBeTruthy();
+    expect(screen.queryByLabelText('Deleted account paid, in dollars')).toBeNull();
+    expect(screen.getByText(PAYERS_FORM_COPY.alone)).toBeTruthy();
+  });
 
   it('(c) switching $ → % → $ keeps the typed values', async () => {
     await openPage();

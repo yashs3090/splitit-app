@@ -65,7 +65,13 @@ select set_config('test.base20', 'fx' || left(md5(random()::text || clock_timest
 -- ---------------------------------------------------------------------------
 -- Shape (A1.1, A1.2, A1.3)
 -- ---------------------------------------------------------------------------
-select col_not_null('public', 'profiles', 'username', 'A1.1: profiles.username is NOT NULL');
+-- Delete account T1 (20261130212719): NOT NULL became CHECK profiles_username_present, so a
+-- tombstone (deleted_at set) can have no username; a live profile still must have one.
+select is(
+  (select pg_get_constraintdef(c.oid) from pg_constraint as c
+   where c.conrelid = 'public.profiles'::regclass and c.conname = 'profiles_username_present'),
+  'CHECK (((username IS NOT NULL) OR (deleted_at IS NOT NULL)))',
+  'A1.1: a live profile''s username can''t be null (CHECK profiles_username_present)');
 select col_hasnt_default('public', 'profiles', 'username',
   'A1.3: username has no column default (the BEFORE INSERT trigger fills it)');
 select has_trigger('public', 'profiles', 'profiles_fill_username',
@@ -282,11 +288,13 @@ select is(
 -- It can't be cleared (A1.1, A1.4)
 -- ---------------------------------------------------------------------------
 -- Setting the lock in the same statement gets past the A3.3 guard (postgres owns set_username),
--- so this reaches the NOT NULL check.
+-- so this reaches the username check (NOT NULL until delete account T1, now the CHECK
+-- profiles_username_present: 23514 instead of 23502).
 select throws_ok(
   $$ update public.profiles set username = null, username_locked_at = now()
       where id = '5b000201-0000-0000-0000-000000000201' $$,
-  '23502', null, 'A1.1: a superuser write of null fails with 23502');
+  '23514', 'new row for relation "profiles" violates check constraint "profiles_username_present"',
+  'A1.1: a superuser write of null on a live profile fails with 23514 profiles_username_present');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"5b000201-0000-0000-0000-000000000201","role":"authenticated"}';
 select throws_ok($$ select public.set_username(null) $$, '22023', 'username_invalid',

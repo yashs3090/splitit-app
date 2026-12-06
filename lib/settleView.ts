@@ -202,6 +202,24 @@ export const paidLabel = (payer: string) => `You paid ${payer}`;
 export const sentLabel = (payer: string) => `You sent ${payer}`;
 /** SV-29 cash-only head line ("Paid another way" sits right below, so it isn't repeated). */
 export const noVenmoOwer = (payer: string) => `${payer} hasn't added Venmo yet.`;
+// Delete account (docs/specs/2026-12-01-delete-account.md C-X4, C-X5; Amendment A1 Q3).
+/** C-X4: the ower's line when the payer's account was deleted (replaces noVenmoOwer). */
+export const DELETED_PAYER_LINE = "Deleted account can't be paid in SplitIt. If you've paid them another way, record it below.";
+/** C-X5: the payer's row caption for a deleted ower (replaces SETTLE_COPY.requestNoVenmo). */
+export const DELETED_OWER_CAPTION = 'Account deleted';
+/** A1 Q3: the payer records that a deleted account paid them outside SplitIt. */
+export const PAID_OUTSIDE_COPY = {
+  button: 'Mark as paid outside SplitIt',
+  confirm: 'Mark as paid',
+  cancel: 'Cancel',
+  announce: 'Marked as paid outside SplitIt',
+  /** mark_changed: the pair's ledger moved since the row was built (the stale-screen token). */
+  changed: 'That just changed, so nothing was recorded. Check the amount below.',
+} as const;
+export const paidOutsideHint = (name: string) => `Records that ${name} paid you outside SplitIt`;
+export const paidOutsideA11y = (name: string, cents: number) => `Mark ${name}'s ${formatCents(cents)} as paid outside SplitIt`;
+export const paidOutsideConfirm = (name: string, cents: number) =>
+  `Mark ${name}'s ${formatCents(cents)} as paid outside SplitIt? This can't be undone in SplitIt.`;
 export const cashButtonText = (payer: string, cents: number) => `I paid ${payer} ${formatCents(cents)} in cash`;
 export const cashMoreText = (cents: number) => `I paid the ${formatCents(cents)} in cash`;
 export const otherWayHint = (payer: string) => `Records that you paid ${payer} outside SplitIt`;
@@ -345,6 +363,12 @@ export type SettleAction =
   | { kind: 'request'; url: string }
   /** unmarkPaid(bill, userId, payerId). `payerId` is set on the app's inputs (see stamp). */
   | { kind: 'unmark'; userId: string; payerId?: string }
+  /**
+   * A1 Q3: the payer records that the deleted account `userId` paid them `cents` (the route's amount)
+   * outside SplitIt: markPaidOutside(bill, userId, expectedNet, cents, planKey). `expectedNet` is the
+   * pair's ledger net the amount was computed from (the stale-screen token).
+   */
+  | { kind: 'mark_paid_outside'; userId: string; payerId: string; cents: number; expectedNet: number; planKey?: string }
   /** The payer's Not received (D4): markNotReceived(bill, userId, payerId, expectedCents, expectedAt). */
   | { kind: 'not_received'; userId: string; payerId: string; expectedCents: number; expectedAt: string }
   /** The inline check's answers (D3): Yes stores 'yes'; No, undo runs undoDecision after a re-read. */
@@ -467,6 +491,13 @@ export type SettleViewInput = {
   payersMode?: PayersMode;
   /** Set only on the per-pair inputs this module builds for a routes plan. Screens never set it. */
   routeView?: true;
+  /**
+   * Delete account T6: whether a participant's account was deleted. Absent = nobody on the bill is
+   * deleted (settleViewInputFor sets it only then, so every other input is exactly as before).
+   */
+  deletedOf?: (userId: string) => boolean;
+  /** A1 Q3: contract P's net of the pair (from → to). Set together with `deletedOf`. */
+  pairNetOf?: (fromId: string, toId: string) => number;
 };
 
 /** The device facts a screen adds to one version of server data. Absent = none known yet. */
@@ -523,7 +554,19 @@ export function settleViewInputFor(
     rememberedMethod: device.rememberedMethod ?? null,
     sentCheck: device.sentCheck ?? null,
     permissionUndetermined: device.permissionUndetermined ?? false,
+    // Delete account: only when someone on the bill is deleted (absent = as before).
+    ...(data.participants.some((p) => p.deleted)
+      ? {
+          deletedOf: (userId: string) => data.participants.some((p) => p.userId === userId && p.deleted),
+          pairNetOf: (fromId: string, toId: string) => pairState(data.payments, fromId, toId).net,
+        }
+      : {}),
   };
+}
+
+/** C-X4 for a deleted payer, else the usual "hasn't added Venmo yet." */
+function noVenmoLine(input: SettleViewInput, payerId: string, payer: string): string {
+  return input.deletedOf?.(payerId) === true ? DELETED_PAYER_LINE : noVenmoOwer(payer);
 }
 
 /**
@@ -768,7 +811,7 @@ function markedReadyCard(me: MarkedOwer, input: SettleViewInput, payerId: string
     if (url === null) {
       return card('more_due', moreLabel(payer), {
         amountCents: diff.cents,
-        lines: [summary, { text: noVenmoOwer(payer), tone: 'muted' }],
+        lines: [summary, { text: noVenmoLine(input, payerId, payer), tone: 'muted' }],
         primary: cash,
         secondary: [other, undo],
       });
@@ -886,7 +929,7 @@ function oweCard(me: OwerEntry, input: SettleViewInput, plan: SettleReady | Sett
   if (url === null) {
     return card('owes_no_venmo', owesLabel(payer), {
       amountCents: cents,
-      lines: [...warning, { text: noVenmoOwer(payer), tone: 'muted' }, ...mayChange],
+      lines: [...warning, { text: noVenmoLine(input, payerId, payer), tone: 'muted' }, ...mayChange],
       primary: cash,
       secondary: [other],
     });
@@ -1209,6 +1252,7 @@ function stampAction<T extends SettleAction>(action: T, input: SettleViewInput):
     case 'mark':
     case 'pay_difference':
     case 'mark_difference':
+    case 'mark_paid_outside':
       return { ...action, planKey: key };
     case 'unmark':
       return { ...action, payerId: input.payerId };
@@ -1236,6 +1280,7 @@ function stampRow(row: SettleRowModel, input: SettleViewInput): SettleRowModel {
     ...row,
     undo: row.undo === null ? null : { ...row.undo, payerId: input.payerId },
     payBack: row.payBack === null ? null : { ...row.payBack, record: stampButton(row.payBack.record, input) },
+    ...(row.paidOutside === undefined ? {} : { paidOutside: { ...row.paidOutside, action: stampAction(row.paidOutside.action, input) } }),
   };
 }
 
@@ -1329,6 +1374,20 @@ export type SettleRowPayBack = {
   record: SettleButton & { action: Extract<SettleAction, { kind: 'mark_difference' }> };
 };
 
+/**
+ * A1 Q3: the payer's "Mark as paid outside SplitIt" on a final route owed by a deleted account, and
+ * its inline confirm (the Not received pattern). The action is the confirm's.
+ */
+export type SettleRowPaidOutside = {
+  label: string;
+  a11yLabel: string;
+  a11yHint: string;
+  confirmText: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  action: Extract<SettleAction, { kind: 'mark_paid_outside' }>;
+};
+
 export type SettleRowModel = {
   userId: string;
   name: string;
@@ -1345,6 +1404,12 @@ export type SettleRowModel = {
   request: SettleRowRequest | null;
   /** The payer's pay-back controls on a back-due row, else null. */
   payBack: SettleRowPayBack | null;
+  /**
+   * A1 Q3: the payer's "Mark as paid outside SplitIt" for a deleted ower. Absent on every other row
+   * (an optional key, so rows on bills with nobody deleted are exactly as before, including the
+   * committed regression output).
+   */
+  paidOutside?: SettleRowPaidOutside;
 };
 
 /**
@@ -1357,6 +1422,8 @@ function linkFor(
   input: SettleViewInput,
   copy: { label: string; a11yLabel: (handle: string) => string; tooLarge: string; pay?: boolean },
 ): SettleRowRequest {
+  // C-X5: a deleted account has no Venmo and never will; say why instead of "Hasn't added Venmo".
+  if (input.deletedOf?.(userId) === true) return { kind: 'caption', caption: DELETED_OWER_CAPTION };
   const handle = input.venmoOf(userId);
   const build = copy.pay === true ? venmoPayUrl : venmoRequestUrl;
   const url = handle === null ? null : build({ username: handle, cents, itemNames: input.itemNamesOf(userId) });
@@ -1404,16 +1471,24 @@ function rowFor(e: OwerEntry, plan: SettleReady | SettleEarly, input: SettleView
   const own = e.userId === input.viewerId;
   const amount = formatCents(e.owedCents);
   const base = { userId: e.userId, name, amountCents: e.owedCents, request: null, payBack: null, notReceived: null };
+  // A1 Q3: only the payer (this plan's recipient), only a final plan, only a deleted ower.
+  const outsideFor = (cents: number): { paidOutside?: SettleRowPaidOutside } =>
+    viewerIsPayer && !own && plan.status === 'ready' && input.deletedOf?.(e.userId) === true && cents > 0
+      ? { paidOutside: paidOutsideControl(e.userId, name, plan.payerId, cents, input.pairNetOf?.(e.userId, plan.payerId) ?? 0) }
+      : {};
 
   if (e.mark) {
     const mark = e.mark;
     // SV-10: the payer's control is Not received (only on a mark made to them), everywhere, difference
     // rows included; the host who isn't the payer keeps Undo (Q4). The viewer's own Undo lives on
     // their card only (one home per action), so their row has neither.
+    // Review R2: a deleted account's payments can't be removed in SplitIt (the paid-outside confirm
+    // says so, and the deleted person can't redo them), so their row offers neither control.
+    const owerDeleted = input.deletedOf?.(e.userId) === true;
     const notReceived: SettleRowNotReceived | null =
-      viewerIsPayer && !own && mark.toUserId === input.viewerId ? notReceivedControl(e.userId, name, plan.payerId, mark) : null;
+      viewerIsPayer && !own && !owerDeleted && mark.toUserId === input.viewerId ? notReceivedControl(e.userId, name, plan.payerId, mark) : null;
     const undo: SettleRowUndo | null =
-      !own && !viewerIsPayer && input.viewerId === input.hostId
+      !own && !viewerIsPayer && !owerDeleted && input.viewerId === input.hostId
         ? { userId: e.userId, confirm: true, a11yLabel: `Undo ${name}'s I paid`, confirmText: undoOtherConfirm(name) }
         : null;
     const controls = { undo, notReceived };
@@ -1449,6 +1524,7 @@ function rowFor(e: OwerEntry, plan: SettleReady | SettleEarly, input: SettleView
                 tooLarge: SETTLE_COPY.requestTooLarge,
               })
             : null,
+          ...outsideFor(diff.cents),
         },
         wide: true,
       };
@@ -1517,8 +1593,21 @@ function rowFor(e: OwerEntry, plan: SettleReady | SettleEarly, input: SettleView
       // Only 'owes' reaches here unmarked ('nothing' rows are listed only with a mark). No Request
       // before the bill is complete (SE-8).
       request: viewerIsPayer && plan.status === 'ready' && e.role === 'owes' ? requestFor(e.userId, name, e.owedCents, input) : null,
+      ...(e.role === 'owes' ? outsideFor(e.owedCents) : {}),
     },
     wide: false,
+  };
+}
+
+function paidOutsideControl(userId: string, name: string, payerId: string, cents: number, expectedNet: number): SettleRowPaidOutside {
+  return {
+    label: PAID_OUTSIDE_COPY.button,
+    a11yLabel: paidOutsideA11y(name, cents),
+    a11yHint: paidOutsideHint(name),
+    confirmText: paidOutsideConfirm(name, cents),
+    confirmLabel: PAID_OUTSIDE_COPY.confirm,
+    cancelLabel: PAID_OUTSIDE_COPY.cancel,
+    action: { kind: 'mark_paid_outside', userId, payerId, cents, expectedNet },
   };
 }
 
@@ -1874,7 +1963,18 @@ export function noticeFor(
  * direction flipped is refused at the DB's direction check, before the token compare; Task 10a), so
  * it reads like mark_changed and refetches rather than leaving a dead end.
  */
-export function actionError(error: BillError, ctx: { difference?: boolean; notReceived?: boolean } = {}): { text: string; refetch: boolean } {
+export function actionError(
+  error: BillError,
+  ctx: { difference?: boolean; notReceived?: boolean; paidOutside?: boolean } = {},
+): { text: string; refetch: boolean } {
+  // A1 Q3, the payer's "Mark as paid outside SplitIt": a moved ledger, or no longer the payer (or the
+  // account isn't deleted after all): the row is stale, so re-read it. A lost answer (network) is
+  // re-read too; the retry is a no-op on the server if the first one landed.
+  if (ctx.paidOutside === true) {
+    if (error === 'mark_changed') return { text: PAID_OUTSIDE_COPY.changed, refetch: true };
+    if (error === 'not_allowed') return { text: BILL_ERROR_COPY.not_allowed, refetch: true };
+    if (error === 'network') return { text: SETTLE_COPY.saveFailed, refetch: true };
+  }
   // The payer's Not received (D4): the mark moved (re-sent, undone, changed), or they're no longer
   // allowed (not the payer any more). Either way the row is stale, so re-read it.
   if (ctx.notReceived === true) {

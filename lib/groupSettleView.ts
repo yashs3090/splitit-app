@@ -19,6 +19,7 @@ import {
   didYouSend,
   handleLine,
   noVenmoOwer,
+  DELETED_PAYER_LINE,
   openFailedText,
   otherWayHint,
   payButtonText,
@@ -362,6 +363,7 @@ export function groupSettle(input: GroupSettleInput): GroupSettleModel {
   const math = groupMath(snapshot);
   const items = groupNoteItems(snapshot.group.name, input.includeNameInNote ?? GROUP_VENMO_NOTE_INCLUDES_NAME);
   const venmoOf = (u: string) => snapshot.members.find((m) => m.userId === u)?.venmoUsername ?? null;
+  const deletedOf = (u: string) => snapshot.members.some((m) => m.userId === u && m.deleted);
   const desktop = platform === 'desktop_web';
   const shown = math.suggestions.shown;
   const notReceived = notReceivedOf(input);
@@ -390,7 +392,8 @@ export function groupSettle(input: GroupSettleInput): GroupSettleModel {
         otherWay: { label: SETTLE_COPY.paidAnotherWay, hint: otherWayHint(name) },
         handleNote: url === null || handle === null ? null : handleLine(handle, t.cents),
         webNote: desktop && url !== null ? SETTLE_COPY.webComputerLine : null,
-        noVenmoLine: url === null ? noVenmoOwer(name) : null,
+        // Delete account C-X4: a deleted member can't be paid here; cash / another way record it.
+        noVenmoLine: url === null ? (deletedOf(t.to) ? DELETED_PAYER_LINE : noVenmoOwer(name)) : null,
         ask: asks
           ? { text: didYouSend(name, attempt.cents), yes: SETTLE_COPY.fallbackYes, notNow: GROUP_SETTLE_COPY.notNow, paymentId: attempt.id, cents: attempt.cents }
           : null,

@@ -35,14 +35,14 @@ import { PayerLine } from '@/components/PayerLine';
 import { SettleCard, type OpenAction } from '@/components/SettleCard';
 import { GroupCheckLine } from '@/components/GroupCheckLine';
 import { SettledInGroup } from '@/components/SettledInGroup';
-import { SettlePeopleList, type NotReceivedAction, type RowLink } from '@/components/SettlePeopleList';
+import { SettlePeopleList, type NotReceivedAction, type PaidOutsideAction, type RowLink } from '@/components/SettlePeopleList';
 import { BackHeader } from '@/components/ui/BackHeader';
 import { Banner, BannerText } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { useSession } from '@/lib/auth';
 import { inGroupRefusalText } from '@/lib/billGroup';
-import { BILL_ERROR_COPY, markNotReceived, settleDifference, unmarkPaid, type BillData } from '@/lib/bills';
+import { BILL_ERROR_COPY, markNotReceived, markPaidOutside, settleDifference, unmarkPaid, type BillData } from '@/lib/bills';
 import { cancelSentCheck, notificationPermission } from '@/lib/checkInNotifications';
 import { openPaymentLink } from '@/lib/paylinks';
 import type { PaymentMethod } from '@/lib/paymentMethods';
@@ -79,6 +79,7 @@ import {
   settlePeople,
   settleRequestWebLine,
   settleViewInputFor,
+  PAID_OUTSIDE_COPY,
   SETTLE_COPY,
   type NoticeSnapshot,
   type RequestOpenFailure,
@@ -146,7 +147,7 @@ export default function SettleRoute() {
  * `clearAt` is the refetch that must land before its button is released.
  */
 type Busy = {
-  kind: 'unmark' | 'difference' | 'check' | 'not_received';
+  kind: 'unmark' | 'difference' | 'check' | 'not_received' | 'paid_outside';
   userId: string;
   /** The pair's payer (several payers: a person can have a row in two groups). */
   payerId: string;
@@ -567,6 +568,34 @@ function SettleScreen({ id, myId }: { id: string; myId: string }) {
     if (err.refetch) refetch();
   }
 
+  // ----- A1 Q3: the payer's "Mark as paid outside SplitIt" for a deleted account -----
+
+  async function onPaidOutside(a: PaidOutsideAction) {
+    // `writing` is set synchronously: a second tap in the same tick sends nothing.
+    if (writing.current) return;
+    writing.current = true;
+    setBusy({ kind: 'paid_outside', userId: a.userId, payerId: a.payerId, from: 'list', clearAt: null });
+    setListError(null);
+    setRequestFailure(null);
+    setPayBackFailure(null);
+    setListAnnouncement(null);
+    // The route's amount and the pair's net as lib built them (the stale-screen token), never recomputed.
+    const res = await markPaidOutside(id, a.userId, a.expectedNet, a.cents, planKeyOf(a));
+    if (!mounted.current) return;
+    if (res.ok) {
+      const clearAt = refetch();
+      landing.current = { clearAt, text: PAID_OUTSIDE_COPY.announce, list: true };
+      setBusy((b) => (b ? { ...b, clearAt } : b));
+      return;
+    }
+    writing.current = false;
+    setBusy(null);
+    if (res.error === 'in_group') movedIntoGroup(false);
+    const err = actionError(res.error, { paidOutside: true });
+    setListError(err.text);
+    if (err.refetch) refetch();
+  }
+
   /** GR-T17-17: a write refused with in_group. Check the group again; the screen then says where it's settled. */
   function movedIntoGroup(afterOpen: boolean) {
     setMoved({ afterOpen });
@@ -816,7 +845,7 @@ function SettleScreen({ id, myId }: { id: string; myId: string }) {
       ? {
           userId: busy.userId,
           payerId: busy.payerId,
-          kind: busy.kind === 'unmark' || busy.kind === 'not_received' ? busy.kind : ('difference' as const),
+          kind: busy.kind === 'unmark' || busy.kind === 'not_received' || busy.kind === 'paid_outside' ? busy.kind : ('difference' as const),
         }
       : null;
   // The inline checks are "shown" once this screen loses focus with them on screen (D3).
@@ -943,6 +972,7 @@ function SettleScreen({ id, myId }: { id: string; myId: string }) {
               onOpenLink={onOpenLink}
               onRecord={(action) => void onMarkDifference(action, 'list')}
               onNotReceived={(action) => void onNotReceived(action)}
+              onPaidOutside={(action) => void onPaidOutside(action)}
             />
           ) : null}
         </View>
