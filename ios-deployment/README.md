@@ -12,6 +12,8 @@ Written with Corey Haines' marketing skills (https://github.com/coreyhaines31/ma
 | `04-app-privacy-and-compliance.md` | Privacy label answers, age rating, categories, encryption, pricing, availability, accessibility |
 | `05-support-and-privacy-pages.md` | Drafts for the required Support URL and Privacy Policy URL |
 | `06-limits-check.txt` | Character and byte counts against Apple's limits (all OK) |
+| `DEPLOY.md` | Step-by-step deployment: hosted database, then web (Vercel), then the iPhone app (EAS and App Store Connect), plus rollback |
+| `XCODE-RELEASE.md` | Releasing a new version from Xcode: prebuild, sign, archive, upload, TestFlight, new App Store version, submit |
 | `product-marketing.md` | Positioning and voice that the marketing skills read |
 
 ## Already answered (earlier in setup)
