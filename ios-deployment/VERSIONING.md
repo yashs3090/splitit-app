@@ -1,0 +1,61 @@
+# Updating the app version and build number (iOS)
+
+## The two numbers
+
+| | **Version** (`1.0.0`) | **Build** (`4`) |
+|---|---|---|
+| Who sees it | Customers, on the App Store ("Version 1.0.0") | Only you and Apple (TestFlight, App Store Connect) |
+| What it means | A release | One upload of that release |
+| When to change it | Only for a **new release** (an update after the last one went live) | On **every** upload, even of the same version |
+| Rule | Higher than the last version **released** on the App Store | Higher than every build already uploaded for that version |
+| Set in | `app.json` → `expo.version` | `app.json` → `expo.ios.buildNumber` (a string) |
+
+**A rejected or unreleased version keeps its number.** Fix the problem, upload a new **build** of the same version, attach that build on the same version page in App Store Connect, and resubmit. Only change the **version** once the current one is live on the App Store.
+
+Examples:
+- 1.0.0 was rejected (builds 1–3) → upload **1.0.0 (4)** and resubmit 1.0.0.
+- 1.0.0 is live, and you ship the first update → **1.0.1 (1)**. Create version 1.0.1 in App Store Connect (**+** next to "iOS App").
+- 1.0.1 (1) has a bug found in TestFlight before review → **1.0.1 (2)**.
+
+Use semantic versions: `1.0.x` for fixes, `1.x.0` for new features, `x.0.0` for big changes. App Store Connect only checks that each version is higher than the last one released.
+
+## Where the numbers come from
+
+`app.json` is the single source. `ios/` is generated (CNG, ADR 0012), so never edit the version in Xcode or in `ios/`: the next `npx expo prebuild --clean` overwrites it.
+
+- `expo.version` → `CFBundleShortVersionString` in `ios/SplitIt/Info.plist`.
+- `expo.ios.buildNumber` → `CFBundleVersion` in the same file.
+
+**Xcode's General tab can show different numbers** (e.g. Version 1.0, Build 1). That tab reads the project's `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` settings, while the app reads `Info.plist`, which has the real values written in. Trust the check in step 3 below, not that tab.
+
+## Steps for each upload
+
+1. **Edit `app.json`** (on a branch, then a PR):
+   - Same release, new upload: raise `expo.ios.buildNumber` by one, e.g. `"4"` → `"5"`.
+   - New release after the last one is live: set `expo.version` (e.g. `"1.0.1"`), and set `expo.ios.buildNumber` back to `"1"`.
+2. **Regenerate the iOS project** from the repo root:
+   ```
+   APPLE_TEAM_ID=WVN4B88498 npx expo prebuild -p ios --clean
+   ```
+   `APPLE_TEAM_ID` keeps the share-link entitlement (docs/setup/app-links.md). Sign in with Apple is on by default (docs/setup/sign-in-with-apple.md).
+3. **Check the numbers and entitlements** before archiving:
+   ```
+   /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" -c "Print CFBundleVersion" ios/SplitIt/Info.plist
+   plutil -p ios/SplitIt/SplitIt.entitlements
+   ```
+   The first command should print your version and build. The second should list `com.apple.developer.applesignin` and `com.apple.developer.associated-domains`.
+4. **Archive and upload in Xcode** (`open ios/SplitIt.xcworkspace`, **Any iOS Device (arm64)**, **Product → Archive**, then **Distribute App → App Store Connect → Upload**). See `XCODE-RELEASE.md`.
+   - On the upload options screen, **"Manage Version and Build Number"** lets Xcode raise the build number if it's already taken. That's a safety net, but then the uploaded build won't match `app.json`. Raise `buildNumber` in `app.json` yourself so they agree.
+5. **Check the archive**, optionally, after archiving (macOS names archives with a special space before "PM", so use a wildcard):
+   ```
+   for A in ~/Library/Developer/Xcode/Archives/*/*.xcarchive; do echo "$A"; done | tail -1
+   ```
+   Then open it in Xcode's Organizer (Window → Organizer) to see its version and build.
+6. **In App Store Connect:** the build appears in TestFlight after about 10–30 minutes. Answer the encryption question with "None of the algorithms mentioned above". Attach the build on the matching version page.
+
+## Mistakes to avoid
+
+- **Raising the version for a rejected release.** The new build won't attach to the existing version page. Keep the version and raise the build instead.
+- **Re-using a build number.** The upload fails as a duplicate.
+- **Changing numbers in Xcode.** The change is lost at the next prebuild, and can make Xcode disagree with `app.json`.
+- **Archiving an old `ios/` folder.** Always run the prebuild in step 2 after pulling, or new native settings (like the Sign in with Apple entitlement) are missing from the build. Build 3 shipped without that entitlement for exactly this reason.

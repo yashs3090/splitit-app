@@ -13,6 +13,7 @@ Written with Corey Haines' marketing skills (https://github.com/coreyhaines31/ma
 | `05-support-and-privacy-pages.md` | Drafts for the required Support URL and Privacy Policy URL |
 | `06-limits-check.txt` | Character and byte counts against Apple's limits (all OK) |
 | `DEPLOY.md` | Step-by-step deployment: hosted database, then web (Vercel), then the iPhone app (EAS and App Store Connect), plus rollback |
+| `VERSIONING.md` | Version vs build number, where they're set (`app.json`), and the steps for every upload |
 | `XCODE-RELEASE.md` | Releasing a new version from Xcode: prebuild, sign, archive, upload, TestFlight, new App Store version, submit |
 | `product-marketing.md` | Positioning and voice that the marketing skills read |
 
