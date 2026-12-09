@@ -6,6 +6,23 @@
 - **Next release:** `app.json` is set to **1.0.1 (1)**. Its next archive is the first update after 1.0.0 is live.
 - **If Apple rejects 1.0.0 again:** set `app.json` back to `"version": "1.0.0"` with `"buildNumber": "6"`, prebuild, archive and upload, then resubmit 1.0.0. Return to 1.0.1 (1) afterwards.
 
+## Where the version and build appear (checklist for every release)
+
+| # | Place | What to set or check | Version | Build |
+|---|---|---|---|---|
+| 1 | **Code: `app.json`** (the only place you edit) | `expo.version` and `expo.ios.buildNumber` (a string). Commit it on a branch and merge with a PR. | ✏️ set | ✏️ set |
+| 2 | **Generated: `ios/SplitIt/Info.plist`** | Don't edit. After the prebuild, check `CFBundleShortVersionString` (version) and `CFBundleVersion` (build) with the PlistBuddy command in "Steps" below. | 👀 check | 👀 check |
+| 3 | **Xcode → target SplitIt → General** | Ignore these fields. They can show template values (e.g. 1.0 / 1) and the app doesn't use them. Don't type numbers here. | ignore | ignore |
+| 4 | **Xcode → Organizer → Distribute App** (upload options) | "Manage Version and Build Number" may **renumber the build** if the number is taken. Afterwards, read the real number with the `uploadedBuildNumber` command below. | — | 👀 may change |
+| 5 | **App Store Connect → TestFlight → iOS builds** | The build appears under its version after about 10–30 minutes. Answer the encryption question ("None of the algorithms mentioned above"). | 👀 check | 👀 check |
+| 6 | **App Store Connect → Distribution → iOS App *x.y.z*** (the version page) | **Version** field at the top: must equal `expo.version`. For a new release, create it first with **+** next to "iOS App". | ✏️ match | — |
+| 7 | **Same page → Build** section | **Add Build** and pick the exact build you tested. Remove any older build attached there. | — | ✏️ pick |
+| 8 | **Same page → What's New in This Version** | Required for every update after the first release (1.0.1 onwards). | ✏️ text | — |
+| 9 | **App Review reply** (when resubmitting after a rejection) | Name the build: "Build 5 fixes …". | — | ✏️ mention |
+| 10 | **`ios-deployment/VERSIONING.md` → "Current state"** | Update the live/in-review and next lines. | ✏️ update | ✏️ update |
+
+Not needed anywhere else: the web app (Vercel) has no version number, and Supabase migrations have their own timestamps. Android (`expo.android.versionCode`, an integer that must go up on every upload) only matters once a Play Store build exists.
+
 ## The two numbers
 
 | | **Version** (`1.0.0`) | **Build** (`4`) |
