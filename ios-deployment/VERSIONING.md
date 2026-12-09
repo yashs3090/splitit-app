@@ -6,6 +6,26 @@
 - **Next release:** `app.json` is set to **1.0.1 (1)**. Its next archive is the first update after 1.0.0 is live.
 - **If Apple rejects 1.0.0 again:** set `app.json` back to `"version": "1.0.0"` with `"buildNumber": "6"`, prebuild, archive and upload, then resubmit 1.0.0. Return to 1.0.1 (1) afterwards.
 
+### Build history
+
+| Build | Xcode archive | Status |
+|---|---|---|
+| 1.0.0 (5) | 2026-12-06, 3:35 PM | **Submit this one.** Sign in with Apple compiled in; tested on an iPhone 15 (iOS 26.6.2) and an iPad Pro simulator (iOS 26.5) |
+| 1.0.0 (4) | 2026-12-06, 3:27 PM | Crashed on launch in App Review (guideline 2.1): archived from a stale `ios/` folder |
+| 1.0.0 (3) | 2026-12-06, 3:18 PM | Same problem as build 4; never submit |
+| 1.0.0 (1–2) | 2026-11-29 | First uploads, before Sign in with Apple |
+
+### Publishing a build that's in TestFlight (resubmitting after a rejection)
+
+1. **TestFlight:** the build shows under its version. If it says "Missing Compliance", click it → **Manage** → "None of the algorithms mentioned above" → **Save**.
+2. **Distribution → iOS App *x.y.z*** (the version page):
+   - **Version** field = `expo.version`.
+   - **Build:** remove the old build (hover → minus), then **Add Build** and pick the tested one.
+   - **App Review Information:** tick **Sign-in required**; the demo Google account and its password (2-Step Verification off on that account). Notes: "Sign in with Google using the account above, or Continue with Apple. To delete an account: Profile → Delete account (bottom of the page)."
+   - **Save.**
+3. **App Review** message → **Reply**: name the build and what it fixes, e.g. "Build 5 fixes the launch crash (a build missing a native module); tested on a physical iPhone and on iPad."
+4. Click **Update Review** / **Resubmit to App Review**.
+
 ## Where the version and build appear (checklist for every release)
 
 | # | Place | What to set or check | Version | Build |
