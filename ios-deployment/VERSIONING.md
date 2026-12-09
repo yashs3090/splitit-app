@@ -2,9 +2,9 @@
 
 ## Current state (update this line with each release)
 
-- **Live / in review:** version **1.0.0**, build **4** (uploaded 2026-12-06, resubmitted for review).
+- **Live / in review:** version **1.0.0**, build **5** (the 2026-12-06 3:35 PM archive). Build 4 (the 3:27 PM archive) crashed on launch in review: it was archived from an `ios/` folder generated before Sign in with Apple, so its JavaScript asked for a native module that wasn't compiled in.
 - **Next release:** `app.json` is set to **1.0.1 (1)**. Its next archive is the first update after 1.0.0 is live.
-- **If Apple rejects 1.0.0 again:** set `app.json` back to `"version": "1.0.0"` with `"buildNumber": "5"`, prebuild, archive and upload, then resubmit 1.0.0. Return to 1.0.1 (1) afterwards.
+- **If Apple rejects 1.0.0 again:** set `app.json` back to `"version": "1.0.0"` with `"buildNumber": "6"`, prebuild, archive and upload, then resubmit 1.0.0. Return to 1.0.1 (1) afterwards.
 
 ## The two numbers
 
@@ -59,9 +59,25 @@ Use semantic versions: `1.0.x` for fixes, `1.x.0` for new features, `x.0.0` for 
    Then open it in Xcode's Organizer (Window → Organizer) to see its version and build.
 6. **In App Store Connect:** the build appears in TestFlight after about 10–30 minutes. Answer the encryption question with "None of the algorithms mentioned above". Attach the build on the matching version page.
 
+## Check the archive before uploading (catches a launch crash)
+
+Xcode's upload can renumber builds ("Manage Version and Build Number"), so after uploading, the build number in App Store Connect may not match the archive. Each archive records what it was uploaded as:
+```
+for A in ~/Library/Developer/Xcode/Archives/*/*.xcarchive; do echo "$A"; /usr/libexec/PlistBuddy -c "Print :Distributions" "$A/Info.plist" 2>/dev/null | grep uploadedBuildNumber; done
+```
+
+Before uploading, check that every native module the JavaScript asks for is compiled in. A missing one crashes the app on launch ("Cannot find native module"):
+```
+A=$(ls -td ~/Library/Developer/Xcode/Archives/*/*.xcarchive | head -1)
+for m in ExpoAppleAuthentication ExpoCrypto; do echo "$m native=$(strings "$A/Products/Applications/SplitIt.app/SplitIt" | grep -c $m) js=$(LC_ALL=C grep -ac $m "$A/Products/Applications/SplitIt.app/main.jsbundle")"; done
+```
+Each `native` count must be above 0 wherever `js` is above 0. If one is 0, run the prebuild (step 2) and archive again.
+
+Best check of all: install the exact archive on your iPhone first (delete the app, then drag `Products/Applications/SplitIt.app` onto the device in Xcode → Window → Devices and Simulators), and open it once.
+
 ## Mistakes to avoid
 
 - **Raising the version for a rejected release.** The new build won't attach to the existing version page. Keep the version and raise the build instead.
 - **Re-using a build number.** The upload fails as a duplicate.
 - **Changing numbers in Xcode.** The change is lost at the next prebuild, and can make Xcode disagree with `app.json`.
-- **Archiving an old `ios/` folder.** Always run the prebuild in step 2 after pulling, or new native settings (like the Sign in with Apple entitlement) are missing from the build. Build 3 shipped without that entitlement for exactly this reason.
+- **Archiving an old `ios/` folder** (this is what crashed build 4). Always run the prebuild in step 2 after pulling, or new native settings (like the Sign in with Apple entitlement) are missing from the build. Build 3 shipped without that entitlement for exactly this reason.
